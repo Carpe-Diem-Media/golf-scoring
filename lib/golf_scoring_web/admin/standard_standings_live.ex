@@ -62,12 +62,9 @@ defmodule GolfScoringWeb.Admin.StandardStandingsLive do
         event_id={@event_id}
         round_id={@round_id}
       >
-        <section class="space-y-5" aria-labelledby="standings-heading">
+        <section class="space-y-5" aria-label="Provisional standings">
           <div class="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 id="standings-heading" class="text-xl font-semibold">Standard standings</h2>
-              <p>Provisional</p>
-            </div>
+            <p>Provisional</p>
             <button
               id="refresh-standings"
               type="button"
@@ -83,23 +80,41 @@ defmodule GolfScoringWeb.Admin.StandardStandingsLive do
             Standings are unavailable.
           </p>
           <div :if={@state == :ready} class="overflow-x-auto">
-            <table id="standings" class="w-full text-left text-sm">
+            <table
+              id="standings"
+              class="w-full text-left text-sm max-sm:block sm:[&_td]:pr-3 sm:[&_th]:pr-3"
+            >
               <caption class="sr-only">Provisional Standard standings</caption>
-              <thead>
+              <thead class="max-sm:sr-only">
                 <tr class="border-b border-base-300">
                   <th scope="col">Position</th><th scope="col">Side</th><th scope="col">Subtotal</th><th scope="col">
                     Holes completed
                   </th><th scope="col">Status</th>
                 </tr>
               </thead>
-              <tbody>
-                <tr :for={row <- @rows} class="border-b border-base-300">
-                  <td class="py-3">{row.position || "Unranked"}</td><th
-                    scope="row"
-                    class="break-all font-normal"
-                  >
+              <tbody class="max-sm:block">
+                <tr
+                  :for={row <- @rows}
+                  class="border-b border-base-300 max-sm:grid max-sm:grid-cols-2 max-sm:gap-3 max-sm:py-4"
+                >
+                  <td class="sm:py-3">
+                    <span aria-hidden="true" class="block font-semibold sm:hidden">Position</span>
+                    {row.position || "Unranked"}
+                  </td>
+                  <th scope="row" class="break-all font-normal max-sm:order-first max-sm:col-span-2">
+                    <span aria-hidden="true" class="block font-semibold sm:hidden">Side</span>
                     {row.side_id}
-                  </th><td>{row.subtotal}</td><td>{row.holes_completed}</td><td>
+                  </th>
+                  <td>
+                    <span aria-hidden="true" class="block font-semibold sm:hidden">Subtotal</span>
+                    {row.subtotal}
+                  </td>
+                  <td>
+                    <span aria-hidden="true" class="block font-semibold sm:hidden">Holes completed</span>
+                    {row.holes_completed}
+                  </td>
+                  <td>
+                    <span aria-hidden="true" class="block font-semibold sm:hidden">Status</span>
                     {status(row.display_status)}
                   </td>
                 </tr>
