@@ -277,6 +277,8 @@ end
   end
   ```
 
+- **Validations that query the database** - `validate/3` runs when the changeset is built, outside the transaction. Implement `atomic/3` so the check runs in the data layer. If the check can't be an expression, use `before_action?: true`, which needs `require_atomic? false` on update and destroy actions.
+
 - **Avoid redundant validations** - Don't add validations that duplicate attribute constraints:
   ```elixir
   # WRONG - redundant validation
@@ -424,6 +426,12 @@ end
 
   # Usage in resource:
   change {MyApp.Changes.ProcessOrder, []}
+  ```
+
+- **Guard external calls in the same hook phase** - `before_transaction` hooks run before `before_action` hooks, so a `before_action?: true` validation can't stop an external call in `before_transaction`. Put the guard in a `before_transaction` hook, in a change declared ahead of the call.
+  ```elixir
+  change {MyApp.Changes.EnsureCustomerActive, []}
+  change {MyApp.Changes.ReserveInventory, []}
   ```
 
 ## Atomic Changes
@@ -1890,7 +1898,7 @@ end
 # 4. Add sign-in action to user
 actions do
   read :sign_in_with_api_key do
-    argument :api_key, :string, allow_nil?: false
+    argument :api_key, :string, allow_nil?: false, sensitive?: true
     prepare AshAuthentication.Strategy.ApiKey.SignInPreparation
   end
 end
@@ -2774,7 +2782,7 @@ Igniter is a code generation and project patching framework that enables semanti
 - **Always** preload Ecto associations in queries when they'll be accessed in templates, ie a message that needs to reference the `message.user.email`
 - Remember `import Ecto.Query` and other supporting modules when you write `seeds.exs`
 - `Ecto.Schema` fields always use the `:string` type, even for `:text`, columns, ie: `field :name, :string`
-- `Ecto.Changeset.validate_number/2` **DOES NOT SUPPORT the `:allow_nil` option**. By default, Ecto validations only run if a change for the given field exists and the change value is not nil, so such as option is never needed
+- `Ecto.Changeset.validate_number/3` **DOES NOT SUPPORT the `:allow_nil` option**. By default, Ecto validations only run if a change for the given field exists and the change value is not nil, so such as option is never needed
 - You **must** use `Ecto.Changeset.get_field(changeset, :field)` to access changeset fields
 - Fields which are set programmatically, such as `user_id`, must not be listed in `cast` calls or similar for security purposes. Instead they must be explicitly set when creating the struct
 - **Always** invoke `mix ecto.gen.migration migration_name_using_underscores` when generating migration files, so the correct timestamp and conventions are applied
