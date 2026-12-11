@@ -99,6 +99,38 @@ defmodule GolfScoring.Scoring.Services.MysteryLeaderboardTest do
              Leaderboard.project_mystery(@track, [missing], @mapping, [@rule], [@reveal])
   end
 
+  test "a solo withdrawal before the last hole stays unranked across reveal" do
+    solo = side("withdrawn", [1], [1])
+    final = List.last(solo.holes)
+    [member] = final.members
+
+    excluded = %{
+      member
+      | withdrawal_applicability: :not_applicable,
+        ruling_id: "withdrawal",
+        status: :excluded,
+        points: nil,
+        hole_result_id: nil,
+        revision: nil
+    }
+
+    withdrawn = %{
+      solo
+      | side_result: %{state: :review_required},
+        holes: List.replace_at(solo.holes, -1, %{final | members: [excluded]})
+    }
+
+    rule = %{@rule | round_hole_id: "18"}
+
+    for reveals <- [[], [@reveal]] do
+      assert {:ok, %{rows: [row]}} =
+               Leaderboard.project_mystery(@track, [withdrawn], @mapping, [rule], reveals)
+
+      assert %{position: nil, subtotal: 17, holes_completed: 17, display_status: :under_review} =
+               row
+    end
+  end
+
   test "rejects missing, duplicate or foreign rules and unlocked tracks" do
     for rules <- [
           [],

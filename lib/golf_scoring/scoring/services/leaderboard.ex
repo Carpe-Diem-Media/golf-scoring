@@ -99,7 +99,9 @@ defmodule GolfScoring.Scoring.Services.Leaderboard do
     end)
   end
 
-  defp mystery_hole(hole, :hidden), do: %{hole | status: :pending, points: nil}
+  defp mystery_hole(%{status: :computed} = hole, :hidden),
+    do: %{hole | status: :pending, points: nil}
+
   defp mystery_hole(hole, nil), do: hole
 
   defp mystery_hole(%{status: :computed} = hole, rule) do
