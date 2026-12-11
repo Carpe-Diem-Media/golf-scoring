@@ -51,7 +51,8 @@ defmodule GolfScoringWeb.Admin.StandardStandingsLiveTest do
       assert has_element?(view, "#standings")
       html = render(view)
       assert html =~ "Provisional"
-      assert html =~ "Unranked"
+      assert has_element?(view, "#standings tbody tr td:first-child", "–")
+      assert has_element?(view, "#standings tbody tr td:last-child", "Unranked")
       for side <- f.sides, do: assert(html =~ side.id)
       for entry <- f.entries, do: refute(html =~ entry.id)
     end

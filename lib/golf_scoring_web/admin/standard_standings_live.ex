@@ -99,7 +99,7 @@ defmodule GolfScoringWeb.Admin.StandardStandingsLive do
                 >
                   <td class="sm:py-3">
                     <span aria-hidden="true" class="block font-semibold sm:hidden">Position</span>
-                    {row.position || "Unranked"}
+                    {row.position || "–"}
                   </td>
                   <th scope="row" class="break-all font-normal max-sm:order-first max-sm:col-span-2">
                     <span aria-hidden="true" class="block font-semibold sm:hidden">Side</span>
