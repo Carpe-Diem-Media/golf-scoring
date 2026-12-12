@@ -4,7 +4,17 @@ defmodule GolfScoring.SideCompetitions.Board do
   alias GolfScoring.Accounts.Checks.ActiveEventRole
   alias GolfScoring.Accounts.{EventAuthorityLock, StaffUser}
   alias GolfScoring.{Audit, Repo}
-  alias GolfScoring.Competition.{Round, RoundEntry, RoundEntryCategoryMembership, RoundHole}
+  alias GolfScoring.Scoring.Services.FinalizationReadiness
+
+  alias GolfScoring.Competition.{
+    CompetitionCategory,
+    Player,
+    Round,
+    RoundEntry,
+    RoundEntryCategoryMembership,
+    RoundHole
+  }
+
   alias GolfScoring.SideCompetitions.{SideCompetition, SideCompetitionResult, TargetHole}
 
   @managers [:event_admin, :competition_manager]
@@ -48,13 +58,80 @@ defmodule GolfScoring.SideCompetitions.Board do
 
   def prizegiving_blockers(actor, event_id, round_id) do
     transaction(actor, event_id, round_id, @managers, fn round ->
-      Repo.all(
-        from c in SideCompetition,
-          where: c.round_id == ^round.id and c.prizegiving_required and c.state != :finalized,
-          order_by: c.id
-      )
+      round.id |> challenges() |> Enum.filter(&pending_prize?/1)
     end)
   end
+
+  defp pending_prize?(c), do: c.prizegiving_required and c.state != :finalized
+
+  defp challenges(round_id) do
+    Repo.all(from c in SideCompetition, where: c.round_id == ^round_id, order_by: c.id)
+  end
+
+  @doc "Read the main results and physical boards under the same event and round locks."
+  def prizegiving(actor, event_id, round_id) do
+    transaction(actor, event_id, round_id, @managers, fn round ->
+      boards = challenges(round.id)
+      pending = Enum.filter(boards, &pending_prize?/1)
+      official = official_results?(round)
+
+      holes =
+        Repo.all(
+          from h in RoundHole,
+            where: h.round_id == ^round.id,
+            order_by: h.display_hole_number,
+            select: {h.display_hole_number, h.id}
+        )
+
+      targets =
+        Repo.all(from t in TargetHole, where: t.round_id == ^round.id)
+        |> Enum.group_by(& &1.side_competition_id, & &1.round_hole_id)
+
+      results =
+        Repo.all(from r in SideCompetitionResult, where: r.round_id == ^round.id)
+        |> Map.new(&{&1.side_competition_id, &1})
+
+      categories =
+        Repo.all(
+          from c in CompetitionCategory,
+            where: c.round_id == ^round.id,
+            order_by: c.name,
+            select: {c.name, c.id}
+        )
+
+      players =
+        Repo.all(
+          from e in RoundEntry,
+            join: p in Player,
+            on: p.id == e.player_id,
+            where: e.round_id == ^round.id,
+            order_by: [p.surname, p.first_name],
+            select: {fragment("? || ' ' || ?", p.first_name, p.surname), e.id}
+        )
+
+      %{
+        ready?: official and pending == [],
+        official?: official,
+        pending: pending,
+        state: round.state,
+        admin?: ActiveEventRole.authorized?(actor.id, event_id, [:event_admin]),
+        boards: boards,
+        holes: holes,
+        categories: categories,
+        players: players,
+        targets: targets,
+        results: results
+      }
+    end)
+  end
+
+  defp official_results?(%Round{state: :finalized} = round) do
+    # A finalized round cannot be finalized again. All other checks still apply.
+    {:ok, report} = FinalizationReadiness.report_locked(round)
+    Enum.reject(report.blockers, &(&1 == :scoring_not_closed)) == []
+  end
+
+  defp official_results?(_), do: false
 
   def change(actor, challenge, action, attrs \\ %{})
 

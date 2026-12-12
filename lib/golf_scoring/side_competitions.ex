@@ -32,5 +32,6 @@ defmodule GolfScoring.SideCompetitions do
   def finalize_side_competition_result(actor, challenge),
     do: Board.change(actor, challenge, :finalize)
 
+  defdelegate prizegiving(actor, event_id, round_id), to: Board
   defdelegate prizegiving_blockers(actor, event_id, round_id), to: Board
 end
