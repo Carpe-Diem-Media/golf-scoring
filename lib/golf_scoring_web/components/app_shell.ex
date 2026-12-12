@@ -23,7 +23,7 @@ defmodule GolfScoringWeb.AppShell do
   slot :inner_block, required: true
 
   def staff(assigns) do
-    primary_nav = staff_primary_nav(assigns.current_path)
+    primary_nav = staff_primary_nav(assigns.current_path, assigns.current_staff_user)
     event_nav = staff_event_nav(assigns)
     mobile_nav_id = "staff-mobile-nav"
 
@@ -59,7 +59,7 @@ defmodule GolfScoringWeb.AppShell do
 
           <.link
             navigate={~p"/admin"}
-            class="flex min-h-11 items-center gap-2 rounded-lg px-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-base-content"
+            class="flex min-h-11 flex-col items-start justify-center gap-1 rounded-lg px-2 sm:flex-row sm:items-center sm:gap-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-base-content"
           >
             <span class="text-base font-semibold tracking-tight text-base-content">Golf Scoring</span>
             <span
@@ -75,7 +75,7 @@ defmodule GolfScoringWeb.AppShell do
               href={~p"/admin/sign-out"}
               method="delete"
               id="staff-sign-out"
-              class="inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium text-base-content hover:bg-base-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-base-content"
+              class="inline-flex min-h-11 whitespace-nowrap items-center rounded-lg px-3 text-sm font-medium text-base-content hover:bg-base-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-base-content"
             >
               Sign out
             </.link>
@@ -368,9 +368,12 @@ defmodule GolfScoringWeb.AppShell do
     """
   end
 
-  defp staff_primary_nav(current_path) do
+  defp staff_primary_nav(current_path, staff) do
     [
       nav_item("staff-nav-dashboard", "Dashboard", ~p"/admin", current_path),
+      nav_item("staff-nav-accounts", "Staff accounts", ~p"/admin/staff", current_path,
+        hidden: !system_admin?(staff)
+      ),
       nav_item("staff-nav-sign-in", "Sign in", ~p"/admin/sign-in", current_path, hidden: true)
     ]
     |> Enum.reject(& &1[:hidden])
@@ -382,6 +385,12 @@ defmodule GolfScoringWeb.AppShell do
     course_path = ~p"/admin/events/#{event_id}/course-setup"
 
     [
+      nav_item(
+        "staff-nav-roles",
+        "Event roles",
+        ~p"/admin/events/#{event_id}/staff",
+        current_path
+      ),
       nav_item(
         "staff-nav-sponsors",
         "Sponsors",
@@ -403,6 +412,12 @@ defmodule GolfScoringWeb.AppShell do
          current_path: current_path
        }) do
     [
+      nav_item(
+        "staff-nav-roles",
+        "Event roles",
+        ~p"/admin/events/#{event_id}/staff",
+        current_path
+      ),
       nav_item(
         "staff-nav-sponsors",
         "Sponsors",
