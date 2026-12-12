@@ -10,7 +10,8 @@ defmodule GolfScoringWeb.Admin.FinalizationLiveTest do
              "/admin/sign-in"
   end
 
-  alias GolfScoring.{Repo, Scoring}
+  alias GolfScoring.{Competition, Repo, Scoring}
+  alias GolfScoring.Scoring.Services.LoadStandardStandings
 
   setup context do
     if context[:fixture], do: setup_fixture(:both), else: :ok
@@ -92,6 +93,36 @@ defmodule GolfScoringWeb.Admin.FinalizationLiveTest do
     assert {:ok, ^board} = Scoring.load_leaderboard_for_staff(f.admin, f.event.id, f.round.id)
   end
 
+  # Keep immutable score revisions inside the sandbox. The staff LiveView above
+  # uses a separate read-only snapshot, which requires its own connection.
+  test "republishing after a corrected Mystery hole recalculates both official tracks" do
+    f = sandbox_fixture!(:both)
+    closed = ready_round!(f)
+    assert {:ok, final} = Competition.finalize_round(closed, actor: f.admin)
+    board = published_tracks(final)
+    assert {:ok, reopened} = Competition.reopen_round(final, "Check signed card", actor: f.admin)
+    side = correct_revealed_hole!(f)
+    side_id = side.competition_side_id
+
+    assert {:ok, ready} =
+             Competition.mark_side_ready_to_finalize(f.admin, f.event.id, f.round.id, side)
+
+    assert {:ok, _} = Competition.finalize_side_result(f.admin, f.event.id, f.round.id, ready)
+    assert {:ok, republished} = Competition.finalize_round(reopened, actor: f.admin)
+    updated = published_tracks(republished)
+
+    for track <- [:standard, :mystery] do
+      old = Enum.find(board[track], &(&1.side_id == side_id))
+
+      assert [
+               %{side_id: ^side_id, position: 1, subtotal: total},
+               %{position: 2}
+             ] = updated[track]
+
+      assert total > old.subtotal
+    end
+  end
+
   @tag :fixture
   test "rechecks stale readiness and rejects forged manager publication", %{
     fixture: f,
@@ -121,6 +152,58 @@ defmodule GolfScoringWeb.Admin.FinalizationLiveTest do
 
     assert {:ok, %{official?: false}} =
              Scoring.load_leaderboard_for_staff(f.admin, f.event.id, f.round.id)
+  end
+
+  defp published_tracks(%{state: :finalized} = round) do
+    {:ok, {:ok, board, _}} =
+      Repo.transaction(fn ->
+        LoadStandardStandings.locked_round(round)
+      end)
+
+    board
+  end
+
+  defp correct_revealed_hole!(f) do
+    [[side_id, hole_result_id]] =
+      Repo.query!(
+        """
+        SELECT m.competition_side_id::text, h.id::text
+        FROM competition_side_memberships m
+        JOIN scorecards s ON s.round_entry_id=m.round_entry_id
+        JOIN hole_results h ON h.scorecard_id=s.id
+        WHERE m.round_entry_id=$1 AND h.round_hole_id=$2
+        """,
+        [uuid(hd(f.entries).id), uuid(f.start_hole.id)]
+      ).rows
+
+    result = Repo.get_by!(Competition.CompetitionSideResult, competition_side_id: side_id)
+
+    assert {:ok, reviewed} =
+             Competition.reopen_side_result(
+               f.admin,
+               f.event.id,
+               f.round.id,
+               result,
+               "Check signed card"
+             )
+
+    assert {:ok, _} =
+             Scoring.correct_hole_result(f.admin, f.event.id, f.round.id, %{
+               hole_result_id: hole_result_id,
+               expected_revision: 1,
+               new_gross_strokes: 2,
+               reason: "Signed card shows two"
+             })
+
+    assert {:ok, _} =
+             Scoring.override_hole_verification(f.admin, f.event.id, f.round.id, %{
+               hole_result_id: hole_result_id,
+               playing_group_id: f.group.id,
+               hole_result_revision: 2,
+               reason: "Rechecked signed card"
+             })
+
+    reviewed
   end
 
   defp path(f), do: "/admin/events/#{f.event.id}/rounds/#{f.round.id}/finalization"
