@@ -4,6 +4,7 @@ defmodule GolfScoring.SideCompetitions.SideCompetitionTest do
   import GolfScoring.SideCompetitions
   alias GolfScoring.Audit.AuditEvent
   alias GolfScoring.Competition.{CompetitionCategory, RoundEntryCategoryMembership}
+  alias GolfScoring.Competition.Services.ConfigureRoundLayout
   alias GolfScoring.Repo
   alias GolfScoring.Scoring.HoleResult
   alias GolfScoring.Scoring.Services.LoadStandardStandings
@@ -46,11 +47,15 @@ defmodule GolfScoring.SideCompetitions.SideCompetitionTest do
     assert {:error, :invalid_transition} =
              record_side_competition_result(f.admin, c, %{winner_id: winner})
 
-    assert {:ok, %{state: :closed}} = close_side_competition(f.admin, c)
+    assert {:error, :invalid_transition} = close_side_competition(f.admin, c)
+
+    assert {:ok, %{state: :closed}} =
+             close_side_competition(f.admin, c, %{challenge_complete: true})
+
     assert {:error, :invalid_transition} = cancel_side_competition(f.admin, c)
     assert {:ok, [%{state: :closed}]} = prizegiving_blockers(f.admin, f.event.id, f.round.id)
 
-    assert {:ok, %{state: :draft, winner_id: ^winner, distance_mm: nil}} =
+    assert {:ok, %{state: :draft, winner_id: ^winner, distance_mm: nil} = draft} =
              record_side_competition_result(f.admin, c, %{winner_id: winner})
 
     assert {:error, :invalid_transition} = finalize_side_competition_result(f.admin, c)
@@ -59,7 +64,7 @@ defmodule GolfScoring.SideCompetitions.SideCompetitionTest do
              record_side_competition_result(f.admin, c, %{winner_id: winner})
 
     assert {:ok, %{state: :verified, verified_by_id: verifier}} =
-             verify_side_competition_result(f.admin, c)
+             verify_side_competition_result(f.admin, c, draft)
 
     assert verifier == f.admin.id
 
@@ -104,7 +109,7 @@ defmodule GolfScoring.SideCompetitions.SideCompetitionTest do
     assert {:error, _} = record_side_competition_result(f.admin, c, %{attrs | distance_mm: -1})
     assert {:ok, result} = record_side_competition_result(f.admin, c, attrs)
     assert Map.take(result, Map.keys(attrs)) == attrs
-    assert {:ok, _} = verify_side_competition_result(f.admin, c)
+    assert {:ok, _} = verify_side_competition_result(f.admin, c, result)
     assert {:ok, %{state: :finalized}} = finalize_side_competition_result(f.admin, c)
   end
 
@@ -119,14 +124,16 @@ defmodule GolfScoring.SideCompetitions.SideCompetitionTest do
     assert {:ok, _} = open_side_competition(f.admin, c)
     assert {:error, :invalid_round_state} = challenge(f, %{})
     Standings.role!(f, "competition_manager", "active")
-    assert {:ok, _} = close_side_competition(f.admin, c)
+    assert {:ok, _} = close_side_competition(f.admin, c, %{challenge_complete: true})
 
     assert {:error, :forbidden} =
              record_side_competition_result(hd(f.entries), c, %{winner_id: hd(f.entries).id})
 
-    assert {:ok, _} = record_side_competition_result(f.admin, c, %{winner_id: hd(f.entries).id})
+    assert {:ok, draft} =
+             record_side_competition_result(f.admin, c, %{winner_id: hd(f.entries).id})
+
     Standings.role!(f, "competition_manager", "revoked")
-    assert {:error, :forbidden} = verify_side_competition_result(f.admin, c)
+    assert {:error, :forbidden} = verify_side_competition_result(f.admin, c, draft)
     assert {:error, :forbidden} = prizegiving_blockers(f.admin, f.event.id, f.round.id)
   end
 
@@ -160,7 +167,7 @@ defmodule GolfScoring.SideCompetitions.SideCompetitionTest do
 
     c = challenge!(f, %{competition_category_id: category.id})
     open!(f, c)
-    assert {:ok, _} = close_side_competition(f.admin, c)
+    assert {:ok, _} = close_side_competition(f.admin, c, %{challenge_complete: true})
 
     assert {:error, :ineligible_entry} =
              record_side_competition_result(f.admin, c, %{winner_id: other.id})
@@ -206,6 +213,7 @@ defmodule GolfScoring.SideCompetitions.SideCompetitionTest do
 
     reject_sql(:foreign_key_violation, sql, [f.round.id, c.id, hd(other.entries).id])
     open!(f, c)
+    Fixtures.set_round_state!(f.round, :scoring_closed)
     assert {:ok, _} = close_side_competition(f.admin, c)
 
     assert {:error, :ineligible_entry} =
@@ -216,6 +224,57 @@ defmodule GolfScoring.SideCompetitions.SideCompetitionTest do
 
     assert Repo.get_by!(SideCompetitionResult, side_competition_id: c.id).winner_id ==
              hd(f.entries).id
+  end
+
+  test "staff can replace an incorrect draft transcription only before verification", %{f: f} do
+    c = challenge!(f)
+    open!(f, c)
+    {:ok, _} = close_side_competition(f.admin, c, %{challenge_complete: true})
+    [first, second] = f.entries
+
+    {:ok, draft} =
+      record_side_competition_result(f.admin, c, %{winner_id: first.id, distance_mm: 300})
+
+    assert {:error, :ineligible_entry} =
+             correct_side_competition_result(f.admin, c, %{winner_id: Ecto.UUID.generate()})
+
+    assert {:ok, corrected} = correct_side_competition_result(f.admin, c, %{winner_id: second.id})
+    assert corrected.id == draft.id
+    assert corrected.winner_id == second.id
+    assert is_nil(corrected.distance_mm)
+
+    assert Repo.get_by!(AuditEvent, target_id: c.id, action: "correct_side_competition_result").actor_staff_user_id ==
+             f.admin.id
+
+    assert {:error, :stale_result} = verify_side_competition_result(f.admin, c, draft)
+    assert {:ok, verified} = verify_side_competition_result(f.admin, c, corrected)
+    assert verified.winner_id == second.id
+
+    assert {:error, :invalid_transition} =
+             correct_side_competition_result(f.admin, c, %{winner_id: first.id})
+  end
+
+  test "a route edit can replace a target after pre-play cancellation", %{f: f} do
+    {:ok, spare} =
+      GolfScoring.GolfCatalog.configure_course_hole(
+        f.event.id,
+        %{course_id: f.course.id, hole_number: 19},
+        actor: f.admin
+      )
+
+    {:ok, round} = GolfScoring.Competition.create_round(f.event.id, f.course.id, actor: f.admin)
+    ids = Enum.map(f.catalog_holes, & &1.id)
+    {:ok, [target | _]} = ConfigureRoundLayout.run(f.admin, round.id, ids)
+    c = challenge!(%{f | round: round, start_hole: target})
+    assert {:ok, _} = arm_side_competition(f.admin, c)
+    swapped = [spare.id | tl(ids)]
+
+    assert {:error, :side_competition_blocks_route_change} =
+             ConfigureRoundLayout.run(f.admin, round.id, swapped)
+
+    assert {:ok, %{state: :cancelled}} = cancel_side_competition(f.admin, c)
+    assert {:ok, route} = ConfigureRoundLayout.run(f.admin, round.id, swapped)
+    assert Enum.map(route, & &1.course_hole_id) == swapped
   end
 
   defp reject_sql(code, sql, ids) do

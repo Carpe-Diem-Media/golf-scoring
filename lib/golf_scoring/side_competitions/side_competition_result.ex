@@ -44,6 +44,11 @@ defmodule GolfScoring.SideCompetitions.SideCompetitionResult do
       accept [:round_id, :side_competition_id, :winner_id, :runner_up_id, :distance_mm, :notes]
     end
 
+    update :correct do
+      public? false
+      accept [:winner_id, :runner_up_id, :distance_mm, :notes]
+    end
+
     update :verify do
       public? false
       accept [:verified_by_id]

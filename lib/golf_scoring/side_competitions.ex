@@ -12,14 +12,22 @@ defmodule GolfScoring.SideCompetitions do
   defdelegate create_side_competition(actor, event_id, round_id, attrs), to: Board, as: :create
   def arm_side_competition(actor, challenge), do: Board.change(actor, challenge, :arm)
   def open_side_competition(actor, challenge), do: Board.change(actor, challenge, :open)
-  def close_side_competition(actor, challenge), do: Board.change(actor, challenge, :close)
+
+  @doc "During live scoring, staff must confirm the physical challenge has ended with %{challenge_complete: true}."
+  def close_side_competition(actor, challenge, confirmation \\ %{}),
+    do: Board.change(actor, challenge, :close, confirmation)
+
   def cancel_side_competition(actor, challenge), do: Board.change(actor, challenge, :cancel)
 
   def record_side_competition_result(actor, challenge, attrs),
     do: Board.change(actor, challenge, :record, attrs)
 
-  def verify_side_competition_result(actor, challenge),
-    do: Board.change(actor, challenge, :verify)
+  @doc "Replaces the complete draft transcription. Omitted optional fields are cleared."
+  def correct_side_competition_result(actor, challenge, attrs),
+    do: Board.change(actor, challenge, :correct, attrs)
+
+  def verify_side_competition_result(actor, challenge, reviewed_draft),
+    do: Board.change(actor, challenge, :verify, reviewed_draft)
 
   def finalize_side_competition_result(actor, challenge),
     do: Board.change(actor, challenge, :finalize)

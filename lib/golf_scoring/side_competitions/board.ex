@@ -39,7 +39,7 @@ defmodule GolfScoring.SideCompetitions.Board do
         })
       end
 
-      audit(actor, challenge, "create_side_competition")
+      audit(actor, challenge, "create_side_competition", %{round_hole_ids: holes})
       challenge
     end)
   end
@@ -72,7 +72,7 @@ defmodule GolfScoring.SideCompetitions.Board do
         ) || Repo.rollback(:not_found)
 
       updated = transition(action, current, round, actor, attrs)
-      audit(actor, current, action_name(action))
+      audit(actor, current, action_name(action), %{round_state: round.state})
       updated
     end)
   end
@@ -109,13 +109,26 @@ defmodule GolfScoring.SideCompetitions.Board do
   defp transition(:open, %{state: :armed} = c, %{state: :scoring_open}, _, _),
     do: update(c, :open)
 
-  defp transition(:close, %{state: :open} = c, _, _, _), do: update(c, :close)
+  defp transition(:close, %{state: :open} = c, %{state: state}, _, _)
+       when state in [:scoring_closed, :finalized], do: update(c, :close)
 
-  defp transition(:cancel, %{state: state} = c, _, _, _) when state in [:draft, :armed, :open],
-    do: update(c, :cancel)
+  defp transition(:close, %{state: :open} = c, %{state: :scoring_open}, _, %{
+         challenge_complete: true
+       }),
+       do: update(c, :close)
+
+  defp transition(:cancel, %{state: state} = c, %{state: round_state}, _, _)
+       when state in [:draft, :armed, :open] do
+    # Pre-play targets must not pin the draft route. The creation audit retains their IDs.
+    if round_state in [:draft, :ready] do
+      Repo.delete_all(from t in TargetHole, where: t.side_competition_id == ^c.id)
+    end
+
+    update(c, :cancel)
+  end
 
   defp transition(action, %{state: :closed} = c, _, actor, attrs)
-       when action in [:record, :verify, :finalize] do
+       when action in [:record, :correct, :verify, :finalize] do
     result = Repo.get_by(SideCompetitionResult, side_competition_id: c.id)
     result_change(action, c, result, actor, attrs)
   end
@@ -129,7 +142,17 @@ defmodule GolfScoring.SideCompetitions.Board do
     insert(SideCompetitionResult, :record, params)
   end
 
-  defp result_change(:verify, c, %{state: :draft} = result, actor, _) do
+  defp result_change(:correct, c, %{state: :draft} = result, _, attrs) do
+    validate_keys!(attrs)
+    eligible!(c, attrs)
+    params = Map.merge(%{runner_up_id: nil, distance_mm: nil, notes: nil}, attrs)
+    update(result, :correct, params)
+  end
+
+  defp result_change(:verify, c, %{state: :draft} = result, actor, reviewed) do
+    fields = [:id, :winner_id, :runner_up_id, :distance_mm, :notes]
+    if Map.take(reviewed, fields) != Map.take(result, fields), do: Repo.rollback(:stale_result)
+
     eligible!(c, result)
     update(result, :verify, %{verified_by_id: actor.id})
   end
@@ -168,19 +191,19 @@ defmodule GolfScoring.SideCompetitions.Board do
     if Repo.aggregate(eligible, :count) != length(ids), do: Repo.rollback(:ineligible_entry)
   end
 
-  defp action_name(action) when action in [:record, :verify, :finalize],
+  defp action_name(action) when action in [:record, :correct, :verify, :finalize],
     do: "#{action}_side_competition_result"
 
   defp action_name(action), do: "#{action}_side_competition"
 
-  defp audit(actor, c, action) do
+  defp audit(actor, c, action, context) do
     Audit.record_staff_event(
       %{
         actor_staff_user_id: actor.id,
         action: action,
         target_type: "SideCompetition",
         target_id: c.id,
-        context: %{event_id: c.event_id, round_id: c.round_id}
+        context: Map.merge(context, %{event_id: c.event_id, round_id: c.round_id})
       },
       @internal
     )
