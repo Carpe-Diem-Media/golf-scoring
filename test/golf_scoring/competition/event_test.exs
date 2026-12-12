@@ -176,7 +176,9 @@ defmodule GolfScoring.Competition.EventTest do
     assert assignment_count(event.id, staff.id, :competition_manager, :active) == 1
 
     manager_assignment = Enum.find(assignments, &(&1.role == :registration_staff))
+    Phoenix.PubSub.subscribe(GolfScoring.PubSub, "staff_access:#{staff.id}")
     assert {:ok, revoked} = Accounts.revoke_event_staff_role(manager_assignment, actor: admin)
+    assert_received :staff_access_changed
     assert revoked.status == :revoked
     assert {:error, _error} = Accounts.revoke_event_staff_role(revoked, actor: admin)
 
