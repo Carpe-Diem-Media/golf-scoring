@@ -35,8 +35,16 @@ defmodule GolfScoring.Scoring.Services.LoadStandardStandings do
   end
 
   @doc "Loads both locked tracks for authorized staff from a single snapshot."
-  def run_both_for_staff(actor, event_id, round_id),
-    do: staff_read(actor, event_id, round_id, :both)
+  def run_both_for_staff(actor, event_id, round_id) do
+    with_combined_snapshot(actor, event_id, round_id, fn
+      {:ok, board, _sides} -> {:ok, board}
+      error -> error
+    end)
+  end
+
+  @doc "Evaluates an internal staff read against the same snapshot as both track projections."
+  def with_combined_snapshot(actor, event_id, round_id, read) when is_function(read, 1),
+    do: staff_read(actor, event_id, round_id, {:both, read})
 
   defp staff_read(actor, event_id, round_id, track) do
     with %StaffUser{id: actor_id} <- actor,
@@ -83,7 +91,7 @@ defmodule GolfScoring.Scoring.Services.LoadStandardStandings do
     projection(event_id, round_id, event, round, track_id)
   end
 
-  defp projection(event_id, round_id, event, round, :both) do
+  defp combined(event_id, round_id, event, round) do
     with {:ok, standard, mystery} <- locked_tracks(event_id, round_id),
          {:ok, sides} <- load_sides(round, standard.round_competition_id),
          {:ok, mapping} <- load_mapping(event, round),
@@ -92,8 +100,13 @@ defmodule GolfScoring.Scoring.Services.LoadStandardStandings do
          {rules, reveals} <- mystery_evidence(mystery),
          {:ok, result} <-
            Leaderboard.project_mystery(mystery, projections, mapping, rules, reveals) do
-      {:ok, %{standard: rows, mystery: result.rows, pending_message: result.pending_message}}
+      {:ok, %{standard: rows, mystery: result.rows, pending_message: result.pending_message},
+       projections}
     end
+  end
+
+  defp projection(event_id, round_id, event, round, {:both, read}) do
+    read.(combined(event_id, round_id, event, round))
   end
 
   defp projection(event_id, round_id, event, round, track_id) do

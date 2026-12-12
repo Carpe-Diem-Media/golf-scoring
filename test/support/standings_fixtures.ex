@@ -78,7 +78,7 @@ defmodule GolfScoringWeb.StandingsFixtures do
     end
   end
 
-  defp fixture!(:both) do
+  defp fixture!(mode) when mode in [:both, :two_rules] do
     f = Fixtures.setup_two_group_mystery_fixture!()
     Fixtures.set_round_state!(f.round, :draft)
     mystery = f.mystery.track
@@ -92,6 +92,18 @@ defmodule GolfScoringWeb.StandingsFixtures do
         f.start_hole.id,
         :both
       )
+
+    if mode == :two_rules do
+      {:ok, _} =
+        Competition.configure_mystery_hole_rule(
+          f.admin,
+          f.event.id,
+          f.round.id,
+          mystery.id,
+          Enum.at(f.route, 1).id,
+          :worst
+        )
+    end
 
     Repo.query!("UPDATE scoring_tracks SET configuration_state = 'locked' WHERE id = $1::uuid", [
       uuid(mystery.id)
@@ -162,6 +174,7 @@ defmodule GolfScoringWeb.StandingsFixtures do
 
     for {sql, params} <- [
           {"DELETE FROM round_entry_participation_rulings WHERE round_id = $1::uuid", [round]},
+          {"DELETE FROM score_queries WHERE round_id = $1::uuid", [round]},
           {"DELETE FROM score_verifications WHERE round_id = $1::uuid", [round]},
           {"DELETE FROM player_access_grants WHERE event_id = $1::uuid", [uuid(f.event.id)]},
           {"DELETE FROM score_revisions WHERE round_id = $1::uuid", [round]},
