@@ -54,6 +54,9 @@ defmodule GolfScoring.Scoring.Services.FinalizationReadiness do
     ).num_rows > 0
   end
 
+  @doc false
+  def report_locked(round), do: report(round, LoadStandardStandings.locked_round(round))
+
   defp report(round, projection) do
     blockers =
       if(round.state == :scoring_closed, do: [], else: [:scoring_not_closed]) ++

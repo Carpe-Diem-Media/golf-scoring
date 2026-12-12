@@ -3,15 +3,18 @@ defmodule GolfScoring.Competition.RoundLifecycleGuard do
 
   use Ash.Resource.Change
 
+  alias Ash.Error.Changes.InvalidAttribute
   alias GolfScoring.Accounts.Checks.ActiveEventRole
   alias GolfScoring.Accounts.EventAuthorityLock
   alias GolfScoring.Audit
   alias GolfScoring.Competition.Round
   alias GolfScoring.Competition.Services.OpenRound
+  alias GolfScoring.LockProtocol
   alias GolfScoring.Repo
+  alias GolfScoring.Scoring.Services.FinalizeResults
 
   @manager_roles [:event_admin, :competition_manager]
-  @admin_only_operations [:reopen_round, :cancel_round]
+  @admin_only_operations [:finalize_round, :reopen_round, :cancel_round]
   @audited_operations [
     :open_scoring,
     :close_scoring,
@@ -30,6 +33,48 @@ defmodule GolfScoring.Competition.RoundLifecycleGuard do
       lock_and_transition(changeset, actor_id, operation)
     end)
     |> maybe_after_action_audit(operation)
+    |> publish_standings(operation)
+  end
+
+  defp publish_standings(changeset, operation)
+       when operation in [:finalize_round, :reopen_round] do
+    changeset
+    |> Ash.Changeset.before_transaction(fn changeset ->
+      if Repo.in_transaction?() do
+        Ash.Changeset.add_error(changeset, field: :state, message: "requires its own transaction")
+      else
+        changeset
+      end
+    end)
+    |> Ash.Changeset.after_transaction(fn
+      _, {:ok, round} = result ->
+        Phoenix.PubSub.broadcast(
+          GolfScoring.PubSub,
+          "round:#{round.id}",
+          {:round_standings_changed, %{round_id: round.id}}
+        )
+
+        result
+
+      _, error ->
+        error
+    end)
+  end
+
+  defp publish_standings(changeset, _operation), do: changeset
+
+  defp validate_version(expected, current, operation) do
+    cond do
+      current.event_id != expected.event_id ->
+        {:error, "Round does not belong to this Event"}
+
+      operation in [:finalize_round, :reopen_round] and
+          (expected.state != current.state or expected.updated_at != current.updated_at) ->
+        {:error, "Round has changed"}
+
+      true ->
+        :ok
+    end
   end
 
   defp maybe_after_action_audit(changeset, operation) do
@@ -49,8 +94,8 @@ defmodule GolfScoring.Competition.RoundLifecycleGuard do
     with {:ok, _scope} <- EventAuthorityLock.lock_scope!(event_id, [actor_id]),
          :ok <- authorize_operation(actor_id, event_id, operation),
          {:ok, locked_round} <- lock_round(round.id),
-         {:ok, next_state} <-
-           transition(locked_round.state, operation, changeset.context, locked_round.id),
+         :ok <- validate_version(round, locked_round, operation),
+         {:ok, next_state} <- transition(locked_round, operation, changeset.context),
          :ok <- validate_reopen_reason(changeset, operation) do
       changeset
       |> Map.put(:data, locked_round)
@@ -66,7 +111,18 @@ defmodule GolfScoring.Competition.RoundLifecycleGuard do
       })
       |> Ash.Changeset.force_change_attribute(:state, state_atom(next_state))
     else
-      {:error, message} -> Ash.Changeset.add_error(changeset, field: :state, message: message)
+      {:blocked, blockers} ->
+        Ash.Changeset.add_error(
+          changeset,
+          InvalidAttribute.exception(
+            field: :state,
+            message: "Round has unresolved finalization blockers",
+            private_vars: [blockers: blockers]
+          )
+        )
+
+      {:error, message} ->
+        Ash.Changeset.add_error(changeset, field: :state, message: message)
     end
   end
 
@@ -88,16 +144,16 @@ defmodule GolfScoring.Competition.RoundLifecycleGuard do
   end
 
   defp lock_round(round_id) do
-    case Repo.query!(
-           "SELECT id FROM rounds WHERE id = $1::uuid FOR UPDATE",
-           [Ecto.UUID.dump!(round_id)]
-         ).rows do
-      [_row] -> {:ok, Repo.get!(Round, round_id)}
-      [] -> {:error, "Round does not exist"}
+    case LockProtocol.acquire!(round: [round_id]) do
+      {:ok, _} -> {:ok, Repo.get!(Round, round_id)}
+      {:error, _} -> {:error, "Round does not exist"}
     end
   end
 
-  defp transition(:draft, :mark_round_ready, context, round_id) do
+  defp transition(%Round{state: :scoring_closed} = round, :finalize_round, _context),
+    do: FinalizeResults.recheck_locked(round)
+
+  defp transition(%Round{state: :draft, id: round_id}, :mark_round_ready, context) do
     if OpenRound.verified_gate?(
          context,
          round_id,
@@ -107,7 +163,7 @@ defmodule GolfScoring.Competition.RoundLifecycleGuard do
        else: {:error, "cannot mark Round ready until the complete opening gate can be verified"}
   end
 
-  defp transition(:ready, :open_scoring, context, round_id) do
+  defp transition(%Round{state: :ready, id: round_id}, :open_scoring, context) do
     if OpenRound.verified_gate?(
          context,
          round_id,
@@ -118,12 +174,7 @@ defmodule GolfScoring.Competition.RoundLifecycleGuard do
          {:error, "cannot open Round scoring until all hard opening invariants can be verified"}
   end
 
-  defp transition(state, operation, _context, _round_id), do: transition(state, operation)
-
-  defp transition(:scoring_closed, :finalize_round) do
-    {:error,
-     "cannot finalize Round until required CompetitionSideResult and finalization evidence can be verified"}
-  end
+  defp transition(%Round{state: state}, operation, _context), do: transition(state, operation)
 
   defp transition(:scoring_open, :close_scoring), do: {:ok, "scoring_closed"}
   defp transition(:finalized, :reopen_round), do: {:ok, "scoring_closed"}

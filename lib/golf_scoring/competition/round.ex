@@ -106,7 +106,7 @@ defmodule GolfScoring.Competition.Round do
       authorize_if {GolfScoring.Accounts.Checks.ActiveEventRole, role: :event_admin}
     end
 
-    for action <- [:mark_round_ready, :open_scoring, :close_scoring, :finalize_round] do
+    for action <- [:mark_round_ready, :open_scoring, :close_scoring] do
       policy action(action) do
         access_type :strict
 
@@ -115,7 +115,7 @@ defmodule GolfScoring.Competition.Round do
       end
     end
 
-    for action <- [:reopen_round, :cancel_round] do
+    for action <- [:finalize_round, :reopen_round, :cancel_round] do
       policy action(action) do
         access_type :strict
         authorize_if {GolfScoring.Accounts.Checks.ActiveEventRole, role: :event_admin}

@@ -38,12 +38,17 @@ defmodule GolfScoring.Scoring do
     resource GolfScoring.Scoring.HoleSubmission
   end
 
-  @doc "Loads provisional Standard standings for authorized Event staff."
+  @doc "Loads Standard standings for authorized Event staff."
   def load_standard_standings_for_staff(staff, event_id, round_id, track_id) do
     LoadStandardStandings.run_for_staff(staff, event_id, round_id, track_id)
   end
 
-  @doc "Loads provisional Standard and Mystery standings for authorized Event staff."
+  @doc "Loads Standard rows and Round publication status in one authorized snapshot."
+  def load_standard_board_for_staff(staff, event_id, round_id, track_id) do
+    LoadStandardStandings.standard_board_for_staff(staff, event_id, round_id, track_id)
+  end
+
+  @doc "Loads Standard and Mystery standings for authorized Event staff."
   def load_leaderboard_for_staff(staff, event_id, round_id) do
     LoadStandardStandings.run_both_for_staff(staff, event_id, round_id)
   end

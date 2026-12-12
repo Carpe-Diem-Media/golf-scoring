@@ -7,7 +7,7 @@ defmodule GolfScoringWeb.Admin.StandardStandingsLive do
 
   @impl true
   def mount(_params, _session, socket) do
-    {:ok, socket |> assign(:staff, socket.assigns[:current_staffuser]) |> assign(:rows, [])}
+    {:ok, socket |> assign(:staff, socket.assigns[:current_staffuser]) |> assign(:board, nil)}
   end
 
   @impl true
@@ -17,7 +17,14 @@ defmodule GolfScoringWeb.Admin.StandardStandingsLive do
         socket
       ) do
     scope = {event, round, track}
-    if connected?(socket), do: send(self(), {:load_standings, scope})
+
+    if connected?(socket) do
+      if previous = socket.assigns[:round_id],
+        do: Phoenix.PubSub.unsubscribe(GolfScoring.PubSub, "round:#{previous}")
+
+      Phoenix.PubSub.subscribe(GolfScoring.PubSub, "round:#{round}")
+      send(self(), {:load_standings, scope})
+    end
 
     {:noreply,
      socket
@@ -29,14 +36,20 @@ defmodule GolfScoringWeb.Admin.StandardStandingsLive do
        ~p"/admin/events/#{event}/rounds/#{round}/standard-standings/#{track}"
      )
      |> assign(:state, :loading)
-     |> assign(:rows, [])}
+     |> assign(:board, nil)}
   end
 
   @impl true
   def handle_info({:load_standings, scope}, %{assigns: %{scope: scope}} = socket),
     do: {:noreply, load(socket)}
 
-  def handle_info({:load_standings, _scope}, socket), do: {:noreply, socket}
+  def handle_info(
+        {:round_standings_changed, %{round_id: round}},
+        %{assigns: %{round_id: round}} = socket
+      ),
+      do: {:noreply, load(socket)}
+
+  def handle_info(_, socket), do: {:noreply, socket}
 
   @impl true
   def handle_event("refresh", _params, socket), do: {:noreply, load(socket)}
@@ -44,10 +57,10 @@ defmodule GolfScoringWeb.Admin.StandardStandingsLive do
   defp load(socket) do
     {event, round, track} = socket.assigns.scope
 
-    case Scoring.load_standard_standings_for_staff(socket.assigns.staff, event, round, track) do
-      {:ok, []} -> socket |> assign(:rows, []) |> assign(:state, :empty)
-      {:ok, rows} -> socket |> assign(:rows, rows) |> assign(:state, :ready)
-      {:error, _} -> socket |> assign(:rows, []) |> assign(:state, :unavailable)
+    case Scoring.load_standard_board_for_staff(socket.assigns.staff, event, round, track) do
+      {:ok, %{rows: []} = board} -> assign(socket, board: board, state: :empty)
+      {:ok, board} -> assign(socket, board: board, state: :ready)
+      {:error, _} -> assign(socket, board: nil, state: :unavailable)
     end
   end
 
@@ -63,14 +76,15 @@ defmodule GolfScoringWeb.Admin.StandardStandingsLive do
         event_id={@event_id}
         round_id={@round_id}
       >
-        <section class="space-y-5" aria-label="Provisional standings">
+        <section class="space-y-5" aria-label="Standard standings">
           <div class="flex flex-wrap items-center justify-between gap-3">
-            <p>Provisional</p>
+            <p :if={@board} role="status">{Components.publication(@board)}</p>
             <button
               id="refresh-standings"
               type="button"
               phx-click="refresh"
-              class="min-h-11 rounded-lg border border-base-content px-4 py-2 text-sm font-semibold hover:bg-base-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-base-content"
+              phx-disable-with="Refreshing…"
+              class="min-h-11 rounded-lg border border-base-content px-4 py-2 text-sm font-semibold hover:bg-base-200 active:bg-base-300 disabled:cursor-wait disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-base-content"
             >Refresh</button>
           </div>
           <p :if={@state == :loading} id="standings-loading" role="status">Loading standings...</p>
@@ -83,8 +97,8 @@ defmodule GolfScoringWeb.Admin.StandardStandingsLive do
           <Components.standings
             :if={@state == :ready}
             id="standings"
-            caption="Provisional Standard standings"
-            rows={@rows}
+            caption={"#{Components.publication(@board)} Standard standings"}
+            rows={@board.rows}
           />
         </section>
       </AppShell.staff>

@@ -2,18 +2,26 @@ defmodule GolfScoring.Scoring.Services.LoadStandardStandings do
   @moduledoc """
   Internal Standard and combined standings derived from one read-only PostgreSQL snapshot.
 
-  The caller of `run/3` is responsible for authorization. No result certifies finality.
+  The caller of `run/3` is responsible for authorization. Only the Round state determines official status.
   """
 
   import Ecto.Query, only: [from: 2]
 
   alias GolfScoring.Accounts.Checks.ActiveEventRole
   alias GolfScoring.Accounts.StaffUser
-  alias GolfScoring.Competition.{MysteryHoleRule, MysteryReveal, RoundCompetition, ScoringTrack}
+
+  alias GolfScoring.Competition.{
+    MysteryHoleRule,
+    MysteryReveal,
+    Round,
+    RoundCompetition,
+    ScoringTrack
+  }
+
   alias GolfScoring.Repo
   alias GolfScoring.Scoring.Services.{Leaderboard, LoadSideHolePoints, LoadStandardSideHoles}
 
-  @doc "Loads provisional standings for the scoped locked Standard track."
+  @doc "Loads standings for the scoped locked Standard track."
   def run(event_id, round_id, scoring_track_id) do
     with {:ok, event} <- Ecto.UUID.dump(event_id),
          {:ok, round} <- Ecto.UUID.dump(round_id),
@@ -26,8 +34,13 @@ defmodule GolfScoring.Scoring.Services.LoadStandardStandings do
     end
   end
 
-  @doc "Loads provisional standings for staff with an active Event administration role."
+  @doc "Loads standings for staff with an active Event administration role."
   def run_for_staff(actor, event_id, round_id, scoring_track_id) do
+    with {:ok, board} <- standard_board_for_staff(actor, event_id, round_id, scoring_track_id),
+         do: {:ok, board.rows}
+  end
+
+  def standard_board_for_staff(actor, event_id, round_id, scoring_track_id) do
     case Ecto.UUID.dump(scoring_track_id) do
       {:ok, track} -> staff_read(actor, event_id, round_id, track)
       :error -> {:error, :invalid_scope}
@@ -37,8 +50,19 @@ defmodule GolfScoring.Scoring.Services.LoadStandardStandings do
   @doc "Loads both locked tracks for authorized staff from a single snapshot."
   def run_both_for_staff(actor, event_id, round_id) do
     with_combined_snapshot(actor, event_id, round_id, fn
-      {:ok, board, _sides} -> {:ok, board}
-      error -> error
+      {:ok, board, _sides} ->
+        official? = Repo.get!(Round, round_id).state == :finalized
+
+        {:ok,
+         %{
+           standard: label_rows(board.standard, official?),
+           mystery: label_rows(board.mystery, official?),
+           pending_message: board.pending_message,
+           official?: official?
+         }}
+
+      error ->
+        error
     end)
   end
 
@@ -88,14 +112,28 @@ defmodule GolfScoring.Scoring.Services.LoadStandardStandings do
   defp snapshot(event_id, round_id, event, round, track_id) do
     Repo.query!("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
 
-    projection(event_id, round_id, event, round, track_id)
+    with {:ok, board} <- projection(event_id, round_id, event, round, track_id),
+         do: {:ok, board.rows}
   end
 
-  defp combined(event_id, round_id, event, round) do
+  @doc false
+  def locked_round(round) do
+    true = Repo.in_transaction?()
+
+    combined(
+      round.event_id,
+      round.id,
+      Ecto.UUID.dump!(round.event_id),
+      Ecto.UUID.dump!(round.id),
+      &LoadSideHolePoints.run_locked/3
+    )
+  end
+
+  defp combined(event_id, round_id, event, round, loader) do
     with {:ok, standard, mystery} <- locked_tracks(event_id, round_id),
          {:ok, sides} <- load_sides(round, standard.round_competition_id),
          {:ok, mapping} <- load_mapping(event, round),
-         {:ok, projections} <- project_sides(sides, event_id, round_id) do
+         {:ok, projections} <- project_sides(sides, event_id, round_id, loader) do
       project_tracks(standard, mystery, projections, mapping)
     end
   end
@@ -123,16 +161,27 @@ defmodule GolfScoring.Scoring.Services.LoadStandardStandings do
   end
 
   defp projection(event_id, round_id, event, round, {:both, read}) do
-    read.(combined(event_id, round_id, event, round))
+    read.(combined(event_id, round_id, event, round, &LoadSideHolePoints.run_in_snapshot/3))
   end
 
   defp projection(event_id, round_id, event, round, track_id) do
-    with {:ok, competition, track} <- load_track(event, round, track_id),
+    with {:ok, competition, track, official?} <- load_track(event, round, track_id),
          {:ok, sides} <- load_sides(round, competition),
          {:ok, mapping} <- load_mapping(event, round),
-         {:ok, projections} <- project_sides(sides, event_id, round_id) do
-      Leaderboard.project(track, projections, mapping)
+         {:ok, projections} <-
+           project_sides(sides, event_id, round_id, &LoadSideHolePoints.run_in_snapshot/3),
+         {:ok, rows} <- Leaderboard.project(track, projections, mapping) do
+      {:ok, %{rows: label_rows(rows, official?), official?: official?}}
     end
+  end
+
+  defp label_rows(rows, false), do: rows
+
+  defp label_rows(rows, true) do
+    Enum.map(rows, fn
+      %{display_status: :provisional} = row -> %{row | display_status: :official}
+      row -> row
+    end)
   end
 
   defp locked_tracks(event_id, round_id) do
@@ -191,7 +240,7 @@ defmodule GolfScoring.Scoring.Services.LoadStandardStandings do
         """
         SELECT rc.id::text, st.track_type, st.configuration_state,
                st.visibility_policy_identifier, st.aggregation_policy_identifier,
-               st.tie_break_policy_identifier
+               st.tie_break_policy_identifier, r.state
         FROM scoring_tracks st
         JOIN rounds r ON r.id = st.round_id AND r.event_id = st.event_id
         JOIN round_competitions rc ON rc.id = st.round_competition_id
@@ -209,7 +258,8 @@ defmodule GolfScoring.Scoring.Services.LoadStandardStandings do
           "locked",
           "leaderboard_v1",
           "standard_better_ball_v1",
-          "standard_countback_v1"
+          "standard_countback_v1",
+          state
         ]
       ] ->
         {:ok, competition,
@@ -218,7 +268,7 @@ defmodule GolfScoring.Scoring.Services.LoadStandardStandings do
            configuration_state: :locked,
            aggregation_policy_identifier: "standard_better_ball_v1",
            tie_break_policy_identifier: "standard_countback_v1"
-         }}
+         }, state == "finalized"}
 
       _ ->
         {:error, :invalid_scope}
@@ -297,9 +347,9 @@ defmodule GolfScoring.Scoring.Services.LoadStandardStandings do
     end
   end
 
-  defp project_sides(sides, event_id, round_id) do
+  defp project_sides(sides, event_id, round_id, loader) do
     Enum.reduce_while(sides, {:ok, []}, fn side, {:ok, acc} ->
-      with {:ok, points} <- LoadSideHolePoints.run_in_snapshot(event_id, round_id, side.side_id),
+      with {:ok, points} <- loader.(event_id, round_id, side.side_id),
            {:ok, holes} <- LoadStandardSideHoles.project(points) do
         {:cont, {:ok, [Map.put(side, :holes, holes) | acc]}}
       else

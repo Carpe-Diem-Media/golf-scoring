@@ -53,6 +53,11 @@ defmodule GolfScoringWeb.Leaderboard.Components do
     """
   end
 
+  def publication(%{official?: true}), do: "Official"
+  def publication(%{official?: false}), do: "Provisional"
+  def publication(nil), do: nil
+
+  defp status(:official), do: "Official"
   defp status(:under_review), do: "Under review"
   defp status(:unranked), do: "Unranked"
   defp status(:provisional), do: "Provisional"

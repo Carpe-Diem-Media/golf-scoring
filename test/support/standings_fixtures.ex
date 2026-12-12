@@ -176,6 +176,25 @@ defmodule GolfScoringWeb.StandingsFixtures do
     Map.put(f, :track, track)
   end
 
+  def ready_round!(f) do
+    complete_and_certify!(f)
+
+    for [id] <-
+          Repo.query!(
+            "SELECT sr.id::text FROM competition_side_results sr JOIN competition_sides s ON s.id=sr.competition_side_id WHERE s.round_id=$1",
+            [uuid(f.round.id)]
+          ).rows do
+      result = Repo.get!(Competition.CompetitionSideResult, id)
+
+      assert {:ok, ready} =
+               Competition.mark_side_ready_to_finalize(f.admin, f.event.id, f.round.id, result)
+
+      assert {:ok, _} = Competition.finalize_side_result(f.admin, f.event.id, f.round.id, ready)
+    end
+
+    Competition.close_scoring!(f.round, actor: f.admin)
+  end
+
   def complete_and_certify!(f) do
     for {group, entries} <- [{f.group, f.entries}, {f.group_b, f.entries_b}],
         {hole, index} <- Enum.with_index(f.route) do
