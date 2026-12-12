@@ -33,13 +33,13 @@ defmodule GolfScoring.Accounts do
 
   @spec reissue_player_access(map(), Ecto.UUID.t(), Ecto.UUID.t()) ::
           {:ok, %{grant: struct(), token: String.t()}} | {:error, term()}
-  def reissue_player_access(actor, event_id, player_id) do
-    ReissuePlayerAccess.run(actor, event_id, player_id)
+  def reissue_player_access(actor, event_id, player_id, expected \\ :current) do
+    ReissuePlayerAccess.run(actor, event_id, player_id, expected)
   end
 
   @spec revoke_player_access(map(), Ecto.UUID.t(), Ecto.UUID.t()) ::
           {:ok, struct()} | {:error, term()}
-  def revoke_player_access(actor, event_id, player_id) do
-    RevokePlayerAccess.run(actor, event_id, player_id)
+  def revoke_player_access(actor, event_id, player_id, expected \\ :current) do
+    RevokePlayerAccess.run(actor, event_id, player_id, expected)
   end
 end

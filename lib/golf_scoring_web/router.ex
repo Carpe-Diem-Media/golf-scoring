@@ -57,6 +57,7 @@ defmodule GolfScoringWeb.Router do
     live_session :player,
       on_mount: [{GolfScoringWeb.Player.LiveMount, :require_grant}] do
       live "/", EventPortalLive, :index
+      live "/rounds/:round_id/confirm", PreRoundConfirmationLive, :show
     end
   end
 
@@ -96,6 +97,10 @@ defmodule GolfScoringWeb.Router do
   scope "/admin" do
     pipe_through [:browser, :require_staff]
 
+    post "/events/:event_id/rounds/:round_id/registration/access",
+         GolfScoringWeb.Admin.RegistrationAccessController,
+         :create
+
     post "/staff", GolfScoringWeb.Admin.StaffController, :create
 
     ash_authentication_live_session :admin_staff do
@@ -125,6 +130,10 @@ defmodule GolfScoringWeb.Router do
 
       live "/events/:event_id/rounds/:round_id/standard-standings/:scoring_track_id",
            GolfScoringWeb.Admin.StandardStandingsLive,
+           :index
+
+      live "/events/:event_id/rounds/:round_id/registration",
+           GolfScoringWeb.Admin.RegistrationLive,
            :index
 
       live "/events/:event_id/rounds/:round_id/group-support",

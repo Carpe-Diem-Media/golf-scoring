@@ -6,6 +6,7 @@ defmodule GolfScoringWeb.Player.EventPortalLive do
   alias GolfScoring.Communications
   alias GolfScoring.Scoring
   alias GolfScoringWeb.Player.MessageComponents
+  alias GolfScoringWeb.Player.PreRoundConfirmationLive
 
   @impl true
   def mount(_params, _session, socket) do
@@ -47,10 +48,14 @@ defmodule GolfScoringWeb.Player.EventPortalLive do
 
     case Communications.player_inbox(grant, grant.event_id) do
       {:ok, messages} ->
-        assign(socket, messages: messages, message_error: failed?)
+        assign(socket,
+          messages: messages,
+          message_error: failed?,
+          rounds: Scoring.PlayerRounds.list(grant)
+        )
 
       {:error, _} ->
-        assign(socket, messages: nil, message_error: false)
+        assign(socket, messages: nil, message_error: false, rounds: [], scorecard_path: nil)
     end
   end
 
@@ -72,7 +77,10 @@ defmodule GolfScoringWeb.Player.EventPortalLive do
             </p>
           </div>
 
-          <dl class="divide-y divide-base-300 rounded-xl border border-base-300 bg-base-100">
+          <dl
+            :if={@rounds == []}
+            class="divide-y divide-base-300 rounded-xl border border-base-300 bg-base-100"
+          >
             <div class="grid gap-1 px-4 py-3">
               <dt class="text-sm text-base-content/70">Event</dt>
               <dd class="text-base font-medium">Your assigned event</dd>
@@ -82,6 +90,18 @@ defmodule GolfScoringWeb.Player.EventPortalLive do
               <dd class="text-base font-medium">Access confirmed</dd>
             </div>
           </dl>
+
+          <section :if={@rounds != []} id="round-details" class="space-y-5 [overflow-wrap:anywhere]">
+            <h2 class="text-xl font-semibold">Your rounds</h2>
+            <article :for={row <- @rounds} class="space-y-3 border-t border-base-300 pt-4">
+              <PreRoundConfirmationLive.facts row={row} />
+              <.link
+                :if={row.editable}
+                navigate={~p"/player/rounds/#{row.round}/confirm"}
+                class="inline-block py-3 font-semibold underline focus-visible:outline-2"
+              >Confirm or correct Handicap Index</.link>
+            </article>
+          </section>
 
           <section
             id="player-scorecard"
@@ -100,7 +120,7 @@ defmodule GolfScoringWeb.Player.EventPortalLive do
               Open group scorecard
             </.link>
             <p :if={!@scorecard_path} class="mt-2 text-sm text-base-content/80">
-              Your scorecard will appear here when you are the group's active scorer and scoring is open.
+              Your scorecard will appear here when you are the active scorer for your group and scoring is open.
             </p>
           </section>
 
