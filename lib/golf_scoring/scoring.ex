@@ -43,6 +43,11 @@ defmodule GolfScoring.Scoring do
     LoadStandardStandings.run_for_staff(staff, event_id, round_id, track_id)
   end
 
+  @doc "Loads provisional Standard and Mystery standings for authorized Event staff."
+  def load_leaderboard_for_staff(staff, event_id, round_id) do
+    LoadStandardStandings.run_both_for_staff(staff, event_id, round_id)
+  end
+
   def confirm_handicap_input(actor, event_id, round_id, round_entry_id, attrs) do
     ConfirmHandicapInput.run(actor, event_id, round_id, round_entry_id, attrs)
   end
