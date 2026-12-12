@@ -5,10 +5,19 @@ defmodule GolfScoring.Accounts.EventStaffAssignmentGuard do
 
   alias GolfScoring.Accounts.Checks.ActiveEventRole
   alias GolfScoring.Accounts.EventAuthorityLock
+  alias GolfScoring.Accounts.SystemAdminGuard
   alias GolfScoring.Audit
   alias GolfScoring.Repo
 
   @impl true
+  def change(changeset, [operation: :recover], %{bulk?: true}) do
+    # Ash checks the whole batch before inserting, so each item could see zero admins.
+    Ash.Changeset.add_error(changeset,
+      field: :event_id,
+      message: "recover one Event Admin at a time"
+    )
+  end
+
   def change(changeset, opts, context) do
     operation = Keyword.fetch!(opts, :operation)
     actor_id = if is_map(context.actor), do: Map.get(context.actor, :id), else: nil
@@ -22,13 +31,16 @@ defmodule GolfScoring.Accounts.EventStaffAssignmentGuard do
     end)
   end
 
-  defp lock_and_validate(changeset, actor_id, :assign) do
+  defp lock_and_validate(changeset, actor_id, operation) when operation in [:assign, :recover] do
     event_id = input(changeset, :event_id)
     staff_user_id = input(changeset, :staff_user_id)
     role = input(changeset, :role)
 
+    # Serialize global capability changes before acquiring the event and ordered staff locks.
+    if operation == :recover, do: SystemAdminGuard.acquire_lock!()
+
     with {:ok, scope} <- EventAuthorityLock.lock_scope!(event_id, [actor_id, staff_user_id]),
-         :ok <- active_event_admin(actor_id, event_id),
+         :ok <- authorize_assignment(operation, scope, actor_id),
          :ok <- event_accepts_assignment(scope.event),
          :ok <- active_target(scope, staff_user_id),
          :ok <- role_is_available(scope, staff_user_id, role) do
@@ -77,6 +89,23 @@ defmodule GolfScoring.Accounts.EventStaffAssignmentGuard do
     else
       {:error, message} -> Ash.Changeset.add_error(changeset, field: :status, message: message)
       _ -> Ash.Changeset.add_error(changeset, field: :status, message: "assignment is not active")
+    end
+  end
+
+  defp authorize_assignment(:assign, scope, actor_id),
+    do: active_event_admin(actor_id, scope.event.id)
+
+  defp authorize_assignment(:recover, scope, actor_id) do
+    case EventAuthorityLock.staff_user(scope, actor_id) do
+      %{status: "active", system_admin: true} ->
+        if EventAuthorityLock.effective_event_admin_count(scope) == 0 do
+          :ok
+        else
+          {:error, "Event already has an effective EventAdmin"}
+        end
+
+      _ ->
+        {:error, "an active SYSTEM_ADMIN is required"}
     end
   end
 
@@ -153,22 +182,29 @@ defmodule GolfScoring.Accounts.EventStaffAssignmentGuard do
     record_audit(mutation, assignment, "event_staff_role_assigned")
   end
 
+  defp event_staff_audit(mutation, assignment, :recover) do
+    record_audit(mutation, assignment, "event_admin_recovered", %{
+      "recovery_reason" => "no_effective_event_admin"
+    })
+  end
+
   defp event_staff_audit(mutation, assignment, :revoke) do
     record_audit(mutation, assignment, "event_staff_role_revoked")
   end
 
-  defp record_audit(mutation, assignment, action) do
+  defp record_audit(mutation, assignment, action, context \\ %{}) do
     attributes = %{
       actor_staff_user_id: mutation.actor_id,
       action: action,
       target_type: "event",
       target_id: mutation.event_id,
-      context: %{
-        "event_id" => mutation.event_id,
-        "staff_user_id" => mutation.staff_user_id,
-        "role" => mutation.role,
-        "assignment_id" => assignment.id
-      },
+      context:
+        Map.merge(context, %{
+          "event_id" => mutation.event_id,
+          "staff_user_id" => mutation.staff_user_id,
+          "role" => mutation.role,
+          "assignment_id" => assignment.id
+        }),
       changes: %{
         "role" => mutation.role,
         "status" => %{"from" => mutation.from_status, "to" => mutation.to_status}
