@@ -9,6 +9,7 @@ defmodule GolfScoring.Sponsorship do
 
   alias GolfScoring.Sponsorship.Management
 
+  defdelegate management_view(actor, event_id), to: Management
   defdelegate create_sponsor(actor, event_id, attrs), to: Management
   defdelegate update_sponsor(actor, event_id, sponsor_id, attrs), to: Management
   defdelegate archive_sponsor(actor, event_id, sponsor_id), to: Management

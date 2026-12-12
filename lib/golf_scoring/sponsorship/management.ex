@@ -5,10 +5,68 @@ defmodule GolfScoring.Sponsorship.Management do
   alias GolfScoring.Accounts.{EventAuthorityLock, StaffUser}
   alias GolfScoring.Competition.{Round, RoundHole}
   alias GolfScoring.Repo
-  alias GolfScoring.SideCompetitions.SideCompetition
+  alias GolfScoring.SideCompetitions.{SideCompetition, TargetHole}
   alias GolfScoring.Sponsorship.{Content, Sponsor, SponsorPlacement}
 
   @internal [authorize?: false, return_notifications?: true]
+
+  def management_view(actor, event_id) do
+    manage(actor, event_id, fn event ->
+      sponsors =
+        Repo.all(from s in Sponsor, where: s.event_id == ^event, order_by: [s.name, s.id])
+
+      placements =
+        Repo.all(
+          from p in SponsorPlacement, where: p.event_id == ^event, order_by: [p.inserted_at, p.id]
+        )
+
+      holes =
+        Repo.all(
+          from h in RoundHole,
+            join: r in Round,
+            on: r.id == h.round_id,
+            where: r.event_id == ^event,
+            order_by: [r.inserted_at, r.id, h.play_order],
+            select: %{
+              id: h.id,
+              round_id: r.id,
+              number: h.display_hole_number,
+              order: h.play_order
+            }
+        )
+
+      competitions =
+        Repo.all(
+          from c in SideCompetition,
+            left_join: t in TargetHole,
+            on: t.side_competition_id == c.id,
+            left_join: h in RoundHole,
+            on: h.id == t.round_hole_id,
+            where: c.event_id == ^event,
+            group_by: c.id,
+            order_by: [c.type, c.id],
+            select: %{
+              id: c.id,
+              type: c.type,
+              round_id: c.round_id,
+              prize: c.prize,
+              holes:
+                fragment(
+                  "string_agg(?::text, ', ' ORDER BY ?)",
+                  h.display_hole_number,
+                  h.play_order
+                )
+            }
+        )
+
+      %{
+        sponsors: sponsors,
+        placements: Enum.group_by(placements, & &1.sponsor_id),
+        holes: holes,
+        competitions: competitions
+      }
+    end)
+  end
 
   def create_sponsor(actor, event_id, attrs) do
     manage(actor, event_id, fn event ->
