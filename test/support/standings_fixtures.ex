@@ -12,6 +12,13 @@ defmodule GolfScoringWeb.StandingsFixtures do
   alias GolfScoring.Scoring
   alias GolfScoring.Scoring.Services.PaperRecoveryFixtures, as: Fixtures
 
+  def sandbox_fixture!(mode) do
+    owner = Sandbox.start_owner!(Repo, shared: true)
+    on_exit(fn -> Sandbox.stop_owner(owner) end)
+    verify_identity!()
+    fixture!(mode)
+  end
+
   def setup_fixture(mode \\ :standard) do
     owner = Sandbox.start_owner!(Repo, shared: true, sandbox: false)
     on_exit(fn -> Sandbox.stop_owner(owner) end)

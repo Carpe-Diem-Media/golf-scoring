@@ -9,8 +9,8 @@ defmodule GolfScoring.Competition.CompetitionSideResultTest do
   alias GolfScoring.Scoring
   alias GolfScoring.Scoring.Services.PaperRecoveryFixtures
 
-  setup do
-    %{fixture: f} = setup_fixture(:both)
+  setup context do
+    f = if context[:concurrent], do: setup_fixture(:both).fixture, else: sandbox_fixture!(:both)
 
     [[id]] =
       Repo.query!(
@@ -73,6 +73,39 @@ defmodule GolfScoring.Competition.CompetitionSideResultTest do
              ).rows
   end
 
+  test "a reopened side requires fresh certification after staff correct a score", %{
+    f: f,
+    result: result
+  } do
+    complete_and_certify!(f)
+    id = subject(f)
+    assert {:ok, ready} = mark(f, result)
+    assert {:ok, final} = finalize(f, ready)
+    assert {:ok, reviewed} = reopen(f, final)
+
+    assert {:ok, _} =
+             Scoring.correct_hole_result(f.admin, f.event.id, f.round.id, %{
+               hole_result_id: id,
+               expected_revision: 1,
+               new_gross_strokes: 5,
+               reason: "Signed card shows five"
+             })
+
+    assert {:error, :side_not_ready} = mark(f, reviewed)
+
+    assert {:ok, _} =
+             Scoring.override_hole_verification(f.admin, f.event.id, f.round.id, %{
+               hole_result_id: id,
+               playing_group_id: f.group.id,
+               hole_result_revision: 2,
+               reason: "Rechecked signed card"
+             })
+
+    assert {:ok, fresh} = mark(f, reviewed)
+    assert {:error, :stale_result} = finalize(f, ready)
+    assert {:ok, %{state: :finalized}} = finalize(f, fresh)
+  end
+
   test "rejects caller-supplied evidence, other scopes and nested commands", %{
     f: f,
     result: result
@@ -114,6 +147,7 @@ defmodule GolfScoring.Competition.CompetitionSideResultTest do
     assert {:ok, %{state: :ready_to_finalize}} = mark(f, other_result)
   end
 
+  @tag :concurrent
   test "a changed current revision blocks finalization even after readiness", %{
     f: f,
     result: result
@@ -139,6 +173,7 @@ defmodule GolfScoring.Competition.CompetitionSideResultTest do
     assert Repo.get!(CompetitionSideResult, ready.id).state == :ready_to_finalize
   end
 
+  @tag :concurrent
   test "concurrent finalize, reopen and correction cannot apply stale commands", %{
     f: f,
     result: result

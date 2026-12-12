@@ -194,7 +194,11 @@ defmodule GolfScoring.Competition.Services.ChangeSideResult do
         round_id: round,
         competition_side_id: result.competition_side_id
       },
-      changes: %{state: %{from: result.state, to: updated.state}, subtotals: values}
+      changes: %{
+        state: %{from: result.state, to: updated.state},
+        subtotals: values,
+        result_updated_at: DateTime.to_iso8601(updated.updated_at)
+      }
     }
 
     case Audit.record_staff_event(attrs, authorize?: false, return_notifications?: true) do

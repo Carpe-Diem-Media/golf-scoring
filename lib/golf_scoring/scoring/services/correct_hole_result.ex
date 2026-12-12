@@ -8,7 +8,8 @@ defmodule GolfScoring.Scoring.Services.CorrectHoleResult do
   a single-use write capability bound to this process, transaction and exact data.
   The HoleResult action wraps all remaining writes; it cannot succeed alone.
 
-  Only in-progress/complete scorecards and provisional sides are supported.
+  Ordinary corrections require in-progress or complete scorecards and sides
+  that are provisional or in review following an audited reopen.
   Pending old verification remains historical; certified evidence is superseded.
   Notification delivery status is returned separately from committed DB success.
   """
