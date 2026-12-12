@@ -1,9 +1,11 @@
-defmodule GolfScoringWeb.Player.HomeLive do
+defmodule GolfScoringWeb.Player.EventPortalLive do
   @moduledoc false
 
   use GolfScoringWeb, :live_view
 
+  alias GolfScoring.Communications
   alias GolfScoring.Scoring
+  alias GolfScoringWeb.Player.MessageComponents
 
   @impl true
   def mount(_params, _session, socket) do
@@ -20,13 +22,42 @@ defmodule GolfScoringWeb.Player.HomeLive do
      socket
      |> assign(:page_title, "Home")
      |> assign(:current_path, ~p"/player")
-     |> assign(:scorecard_path, scorecard_path)}
+     |> assign(:scorecard_path, scorecard_path)
+     |> load_messages()}
+  end
+
+  @impl true
+  def handle_event("refresh_messages", _, socket), do: {:noreply, load_messages(socket)}
+
+  def handle_event(action, %{"id" => id}, socket)
+      when action in ["mark_seen", "acknowledge"] and is_binary(id) do
+    grant = socket.assigns.current_player_access_grant
+
+    result =
+      case action do
+        "mark_seen" -> Communications.mark_in_app_message_seen(grant, grant.event_id, id)
+        "acknowledge" -> Communications.acknowledge_in_app_message(grant, grant.event_id, id)
+      end
+
+    {:noreply, load_messages(socket, match?({:error, _}, result))}
+  end
+
+  defp load_messages(socket, failed? \\ false) do
+    grant = socket.assigns.current_player_access_grant
+
+    case Communications.player_inbox(grant, grant.event_id) do
+      {:ok, messages} ->
+        assign(socket, messages: messages, message_error: failed?)
+
+      {:error, _} ->
+        assign(socket, messages: nil, message_error: false)
+    end
   end
 
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash}>
+    <Layouts.app flash={@flash} current_scope={%{player: @current_player_access_grant}}>
       <AppShell.player
         flash={@flash}
         page_title={@page_title}
@@ -72,6 +103,8 @@ defmodule GolfScoringWeb.Player.HomeLive do
               Your scorecard will appear here when you are the group's active scorer and scoring is open.
             </p>
           </section>
+
+          <MessageComponents.inbox messages={@messages} error={@message_error} />
 
           <section
             id="player-future-leaderboard"
