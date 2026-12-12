@@ -27,7 +27,7 @@ defmodule GolfScoringWeb.Leaderboard.LeaderboardLive do
       send(self(), :refresh)
     end
 
-    {:ok, socket}
+    {:ok, stream(socket, :snapshots, [])}
   end
 
   @impl true
@@ -55,15 +55,21 @@ defmodule GolfScoringWeb.Leaderboard.LeaderboardLive do
 
     case Scoring.load_leaderboard_for_staff(staff, event, round) do
       {:ok, board} ->
+        now = DateTime.utc_now()
+        snapshot = %{id: DateTime.to_unix(now, :microsecond), board: board}
+
+        # Streams discard the client diff after rendering, so purging the DOM
+        # also removes the last retained copy of the standings.
         {:noreply,
-         assign(socket,
-           board: board,
-           state: :ready,
-           snapshot_at: DateTime.utc_now()
-         )}
+         socket
+         |> assign(board: board, state: :ready, snapshot_at: now)
+         |> stream(:snapshots, [snapshot], reset: true)}
 
       {:error, _} ->
-        {:noreply, assign(socket, board: nil, state: :unavailable, snapshot_at: nil)}
+        {:noreply,
+         socket
+         |> assign(board: nil, state: :unavailable, snapshot_at: nil)
+         |> stream(:snapshots, [], reset: true)}
     end
   end
 
@@ -102,41 +108,42 @@ defmodule GolfScoringWeb.Leaderboard.LeaderboardLive do
               class="min-h-11 rounded-lg border border-base-content px-4 py-2 text-sm font-semibold hover:bg-base-200 active:bg-base-300 disabled:cursor-wait disabled:bg-base-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-base-content"
             >Refresh</button>
           </div>
-          <div
-            :for={board <- List.wrap(@board)}
-            :key={@snapshot_at}
-            id={"snapshot-#{DateTime.to_unix(@snapshot_at, :microsecond)}"}
-            phx-hook="LeaderboardCache"
-            data-snapshot-at={DateTime.to_iso8601(@snapshot_at)}
-            data-scope={scope(@staff, @event_id, @round_id)}
-            data-tracks="standard-mystery-v1"
-            class="space-y-8"
-          >
-            <p>{Components.publication(board)} standings</p>
-            <p :if={board.standard == []} role="status">
-              There are no sides in these standings.
-            </p>
-            <%= if board.standard != [] do %>
-              <section aria-labelledby="mystery-heading" class="space-y-4">
-                <h2 id="mystery-heading" class="text-xl font-semibold">Mystery</h2>
-                <p :if={board.pending_message} id="mystery-pending" role="status">
-                  {board.pending_message}
-                </p>
-                <Components.standings
-                  id="mystery-standings"
-                  caption={"#{Components.publication(board)} Mystery standings"}
-                  rows={board.mystery}
-                />
-              </section>
-              <section aria-labelledby="standard-heading" class="space-y-4">
-                <h2 id="standard-heading" class="text-xl font-semibold">Standard Better-Ball</h2>
-                <Components.standings
-                  id="standard-standings"
-                  caption={"#{Components.publication(board)} Standard standings"}
-                  rows={board.standard}
-                />
-              </section>
-            <% end %>
+          <div id="standings-snapshots" phx-update="stream">
+            <div
+              :for={{id, %{board: board}} <- @streams.snapshots}
+              id={id}
+              phx-hook="LeaderboardCache"
+              data-snapshot-at={DateTime.to_iso8601(@snapshot_at)}
+              data-scope={scope(@staff, @event_id, @round_id)}
+              data-tracks="standard-mystery-v1"
+              class="space-y-8"
+            >
+              <p>{Components.publication(board)} standings</p>
+              <p :if={board.standard == []} role="status">
+                There are no sides in these standings.
+              </p>
+              <%= if board.standard != [] do %>
+                <section aria-labelledby="mystery-heading" class="space-y-4">
+                  <h2 id="mystery-heading" class="text-xl font-semibold">Mystery</h2>
+                  <p :if={board.pending_message} id="mystery-pending" role="status">
+                    {board.pending_message}
+                  </p>
+                  <Components.standings
+                    id="mystery-standings"
+                    caption={"#{Components.publication(board)} Mystery standings"}
+                    rows={board.mystery}
+                  />
+                </section>
+                <section aria-labelledby="standard-heading" class="space-y-4">
+                  <h2 id="standard-heading" class="text-xl font-semibold">Standard Better-Ball</h2>
+                  <Components.standings
+                    id="standard-standings"
+                    caption={"#{Components.publication(board)} Standard standings"}
+                    rows={board.standard}
+                  />
+                </section>
+              <% end %>
+            </div>
           </div>
         </div>
       </AppShell.staff>

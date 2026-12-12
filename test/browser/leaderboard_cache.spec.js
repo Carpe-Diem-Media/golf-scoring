@@ -16,6 +16,7 @@ test("staff standings survive disconnect only until expiry and need a new read",
   await expect(page.locator("#mystery-pending")).toBeVisible()
   const stamp = await snapshot.getAttribute("data-snapshot-at")
   const rows = await snapshot.innerText()
+  const side = (await page.locator("#standard-standings tbody th").first().innerText()).match(/[0-9a-f-]{36}/i)[0]
   expect(await snapshot.innerHTML()).not.toContain(fixture.rule_id)
   await context.setOffline(true)
   await expect(status).toContainText("Not current. Last updated")
@@ -32,6 +33,9 @@ test("staff standings survive disconnect only until expiry and need a new read",
   await page.clock.fastForward(120000)
   await expect(status).toContainText("unavailable")
   await expect(page.locator("table")).toHaveCount(0)
+  // An expired snapshot must also be absent from LiveView's retained diff.
+  expect(await page.evaluate(id =>
+    JSON.stringify(window.liveSocket.main.rendered.rendered).includes(id), side)).toBe(false)
   await page.locator("#refresh-standings").press("Enter")
   await expect(page.locator("#mystery-standings")).toBeVisible()
   await expect(status).toHaveText(/^Updated /)
