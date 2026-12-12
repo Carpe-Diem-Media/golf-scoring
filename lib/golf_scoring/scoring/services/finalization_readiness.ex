@@ -16,10 +16,19 @@ defmodule GolfScoring.Scoring.Services.FinalizationReadiness do
 
   @doc "Reports current Round, Side, query, result and certification blockers without exposing Mystery rules."
   def run(actor, event_id, round_id) do
+    with_report(actor, event_id, round_id, fn _round, report -> {:ok, report} end)
+  end
+
+  @doc "Read related operations counts in the same authorized snapshot as the blockers."
+  def with_report(actor, event_id, round_id, read) do
     LoadStandardStandings.with_combined_snapshot(actor, event_id, round_id, fn projection ->
       case Repo.get_by(Round, id: round_id, event_id: event_id) do
-        nil -> {:error, :not_found_or_forbidden}
-        round -> report(round, projection)
+        nil ->
+          {:error, :not_found_or_forbidden}
+
+        round ->
+          {:ok, report} = report(round, projection)
+          read.(round, report)
       end
     end)
   end

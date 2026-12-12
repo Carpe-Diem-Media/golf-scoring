@@ -149,13 +149,24 @@ defmodule GolfScoring.SideCompetitions.Board do
   defp start_label(_, nil), do: "Unassigned"
   defp start_label(hole, position), do: StartingPositionLabel.format(hole, position)
 
+  @doc "Required physical prizes and the official-results gate in a manager snapshot."
+  def prizegiving_counts(round, report) do
+    %{
+      pending: Enum.count(challenges(round.id), &pending_prize?/1),
+      official?: round.state == :finalized and official_evidence?(report)
+    }
+  end
+
   defp official_results?(%Round{state: :finalized} = round) do
     # A finalized round cannot be finalized again. All other checks still apply.
     {:ok, report} = FinalizationReadiness.report_locked(round)
-    Enum.reject(report.blockers, &(&1 == :scoring_not_closed)) == []
+    official_evidence?(report)
   end
 
   defp official_results?(_), do: false
+
+  defp official_evidence?(report),
+    do: Enum.reject(report.blockers, &(&1 == :scoring_not_closed)) == []
 
   def change(actor, challenge, action, attrs \\ %{})
 

@@ -27,6 +27,18 @@ defmodule GolfScoring.Competition.Services.OpenRound do
   alias GolfScoring.{LockProtocol, Repo}
   alias GolfScoring.Scoring.{CompetitionHandicap, HandicapSnapshot}
 
+  @doc "Aggregate opening diagnostics inside an authorized operations snapshot."
+  def opening_counts(%Round{state: state} = round) when state in [:draft, :ready] do
+    %{blockers: blockers} = round.id |> load_facts(round.event_id) |> RoundOpening.evaluate()
+
+    Enum.frequencies_by(blockers, fn
+      item when is_tuple(item) and elem(item, 0) in [:group, :role, :side] -> :groups
+      _ -> :setup
+    end)
+  end
+
+  def opening_counts(%Round{}), do: nil
+
   def mark_ready(actor, event_id, round_id),
     do: execute(actor, event_id, round_id, :mark_round_ready)
 

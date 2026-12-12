@@ -1,0 +1,124 @@
+defmodule GolfScoringWeb.Admin.Components do
+  @moduledoc false
+  use GolfScoringWeb, :html
+
+  attr :data, :map, required: true
+  attr :requested, :any, required: true
+
+  def operations(assigns) do
+    ~H"""
+    <section id="event-operations" class="max-w-3xl space-y-5 [overflow-wrap:anywhere]">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <h2 class="text-xl font-semibold">Event operations</h2>
+        <button
+          id="refresh-operations"
+          phx-click="refresh"
+          phx-disable-with="Refreshing…"
+          class="min-h-11 rounded border border-current px-4 font-semibold hover:bg-base-200 focus-visible:outline-2"
+        >Refresh</button>
+      </div>
+      <p :if={@requested && !@data.selected} role="alert">
+        Event unavailable. Check your staff assignment.
+      </p>
+      <p :if={!@requested && @data.events == []}>No events are available to manage.</p>
+      <nav :if={@data.events != []} aria-label="Managed events" class="flex flex-wrap gap-x-5">
+        <div :for={event <- @data.events} class="flex flex-wrap items-center gap-x-3">
+          <.link
+            patch={~p"/admin?#{[event_id: event.id]}"}
+            aria-current={if event == @data.selected, do: "page"}
+            class="py-3 underline underline-offset-4 hover:decoration-2 focus-visible:outline-2 aria-[current=page]:font-semibold aria-[current=page]:decoration-2"
+          >
+            Event {String.slice(event.id, 0, 8)}
+          </.link>
+          <span class="text-sm">Created {Calendar.strftime(event.created, "%d %b %Y")} ({Phoenix.Naming.humanize(
+            event.state
+          )})</span>
+        </div>
+      </nav>
+      <div :if={@data.selected} class="space-y-6">
+        <p :if={@data.rounds == []}>No rounds yet. Start with course setup.</p>
+        <div class="flex flex-wrap gap-x-6">
+          <.link navigate={~p"/admin/events/#{@data.selected.id}/course-setup"} class={link_style()}>Course setup</.link>
+          <.link navigate={~p"/admin/events/#{@data.selected.id}/messages"} class={link_style()}>Messages</.link>
+        </div>
+        <.round_summary
+          :for={{row, number} <- Enum.with_index(@data.rounds, 1)}
+          row={row}
+          number={number}
+          event={@data.selected.id}
+        />
+      </div>
+    </section>
+    """
+  end
+
+  defp round_summary(assigns) do
+    ~H"""
+    <article id={"operations-#{@row.id}"} class="space-y-3">
+      <h3 class="text-lg font-semibold">Round {@number} / {@row.course}</h3>
+      <p>{Phoenix.Naming.humanize(@row.state)}</p>
+      <% counts = @row.counts %>
+      <dl :if={counts} class="divide-y divide-base-300 border-y border-base-300 tabular-nums">
+        <.area label="Registration" path={~p"/admin/events/#{@event}/rounds/#{@row.id}/registration"}>
+          {counts.registration[:checked_in] || 0} checked in, {counts.registration[:expected] || 0} awaiting check-in, {counts.registration[
+            :no_show
+          ] || 0} no-shows, {counts.registration[:withdrawn_before_start] || 0} withdrawn, {counts.registration[
+            :replaced_before_start
+          ] || 0} replaced
+        </.area>
+        <.area
+          :if={counts.opening}
+          label="Round setup"
+          path={~p"/admin/events/#{@event}/rounds/#{@row.id}/setup"}
+        >
+          Setup blockers ({counts.opening[:setup] || 0})
+        </.area>
+        <.area
+          :if={counts.opening}
+          label="Groups and roles"
+          path={~p"/admin/events/#{@event}/rounds/#{@row.id}/groups"}
+        >
+          Group and side blockers ({counts.opening[:groups] || 0})
+        </.area>
+        <.area
+          label="Scoring support"
+          path={~p"/admin/events/#{@event}/rounds/#{@row.id}/group-support"}
+        >
+          <%= if counts.standings_unavailable do %>
+            Score counts unavailable. Check round setup and standings.
+          <% else %>
+            {counts.missing} missing scores, {counts.verification} awaiting verification
+          <% end %>
+        </.area>
+        <.area
+          label="Score queries"
+          path={~p"/admin/events/#{@event}/rounds/#{@row.id}/score-queries"}
+        >
+          {counts.queries} unresolved
+        </.area>
+        <.area label="Finalization" path={~p"/admin/events/#{@event}/rounds/#{@row.id}/finalization"}>
+          Blockers in total ({counts.finalization})
+        </.area>
+        <.area label="Prizegiving" path={~p"/admin/events/#{@event}/rounds/#{@row.id}/prizegiving"}>
+          Required prizes pending ({counts.prizes.pending}). {if counts.prizes.official?,
+            do: "Results official.",
+            else: "Waiting for official results."}
+        </.area>
+      </dl>
+    </article>
+    """
+  end
+
+  defp area(assigns) do
+    ~H"""
+    <div class="grid items-baseline gap-x-5 py-2 sm:grid-cols-[12rem_1fr]">
+      <dt><.link navigate={@path} class={link_style()}>{@label}</.link></dt>
+      <dd class="pb-2 sm:pb-0">{render_slot(@inner_block)}</dd>
+    </div>
+    """
+  end
+
+  defp link_style,
+    do:
+      "inline-block py-3 font-semibold underline underline-offset-4 hover:decoration-2 focus-visible:outline-2"
+end
