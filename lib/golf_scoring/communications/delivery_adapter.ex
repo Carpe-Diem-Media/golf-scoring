@@ -3,7 +3,9 @@ defmodule GolfScoring.Communications.DeliveryAdapter do
   Contract for external channels. Adapters must enforce the delivery UUID as
   an idempotency key even after a timeout or a crash before local confirmation.
   A repeated deliver call must recover the original send. Reconcile checks
-  status by that same key without sending again. Use bounded provider timeouts.
+  status by that same key without sending again, including when the first
+  response was lost. Return a permanent error for confirmed non-delivery
+  and a transient error while the outcome is unknown. Use bounded timeouts.
   """
   @type request :: %{
           idempotency_key: Ecto.UUID.t(),

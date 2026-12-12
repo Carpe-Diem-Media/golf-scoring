@@ -15,8 +15,7 @@ defmodule GolfScoring.Communications.Workers.DeliverMessage do
   @lease_seconds 60
 
   def run(id, adapters) do
-    with {:ok, {delivery, request}} <- claim_committed(id, adapters) do
-      operation = if delivery.state == :sent, do: :reconcile, else: :deliver
+    with {:ok, {delivery, operation, request}} <- claim_committed(id, adapters) do
       result = DeliveryAdapter.call(Map.fetch!(adapters, delivery.channel), operation, request)
       Repo.transaction(fn -> finish(delivery, result) end)
     end
@@ -42,15 +41,17 @@ defmodule GolfScoring.Communications.Workers.DeliverMessage do
       where: is_nil(d.next_attempt_at) or d.next_attempt_at <= ^DateTime.utc_now(),
       where: p.state in [:pending, :dispatching, :partially_completed],
       where:
-        d.state == :sent or (m.state != :cancelled and e.state not in [:cancelled, :archived])
+        d.state == :sent or d.attempt_count > 0 or
+          (m.state != :cancelled and e.state not in [:cancelled, :archived])
   end
 
   defp claim(id, adapters) do
-    {delivery, dispatch, event_id, body} =
+    {delivery, dispatch, event_id, body, stopped} =
       Repo.one(
         from [d, p, m, e] in due(adapters),
           where: d.id == ^id,
-          select: {d, p, e.id, m.body},
+          select:
+            {d, p, e.id, m.body, m.state == :cancelled or e.state in [:cancelled, :archived]},
           lock:
             fragment(
               "FOR SHARE OF ? SKIP LOCKED FOR KEY SHARE OF ? SKIP LOCKED FOR UPDATE OF ?, ? SKIP LOCKED",
@@ -71,7 +72,10 @@ defmodule GolfScoring.Communications.Workers.DeliverMessage do
         next_attempt_at: DateTime.add(DateTime.utc_now(), @lease_seconds)
       })
 
-    {claimed,
+    # A lost response can leave an accepted send pending. Never resend after cancellation.
+    operation = if stopped or delivery.state == :sent, do: :reconcile, else: :deliver
+
+    {claimed, operation,
      %{
        idempotency_key: claimed.id,
        event_id: event_id,
