@@ -14,7 +14,7 @@ defmodule GolfScoring.Accounts.Services.ReissuePlayerAccess do
 
   @spec run(map(), Ecto.UUID.t(), Ecto.UUID.t()) ::
           {:ok, %{grant: PlayerAccessGrant.t(), token: String.t()}} | {:error, term()}
-  def run(actor, event_id, player_id) when is_map(actor) do
+  def run(actor, event_id, player_id, expected \\ :current) when is_map(actor) do
     actor_id = Map.get(actor, :id)
 
     Repo.transaction(fn ->
@@ -24,11 +24,13 @@ defmodule GolfScoring.Accounts.Services.ReissuePlayerAccess do
            {:ok, _player} <- PlayerAccessGrantGuard.lock_player(Repo, player_id),
            :ok <- require_event_player_membership(event_id, player_id),
            {:ok, current} <- lock_usable_active(event_id, player_id),
+           true <- expected == :current or current.id == expected,
            {:ok, superseded} <- mark_superseded(current.id),
            {:ok, result} <- create_replacement(event_id, player_id, current),
            :ok <- write_reissue_audit(actor_id, event_id, player_id, superseded, result.grant) do
         result
       else
+        false -> Repo.rollback(:stale_grant)
         {:error, reason} -> Repo.rollback(reason)
       end
     end)

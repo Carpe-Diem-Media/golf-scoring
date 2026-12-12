@@ -120,12 +120,16 @@ body {
 }
 
 #group-support button:active,
+#registration button:active,
+#confirmation button:active,
 #message-monitor button:active {
   background-color: var(--color-base-content);
   color: var(--color-base-100);
 }
 
 #group-support button:disabled,
+#registration button:disabled,
+#confirmation button:disabled,
 #message-monitor button:disabled {
   background-color: var(--color-base-200);
   color: var(--color-base-content);

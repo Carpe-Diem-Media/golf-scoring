@@ -6,6 +6,7 @@ defmodule GolfScoring.Scoring.Services.ConfirmHandicapInputForPlayerGrant do
   alias GolfScoring.Accounts.PlayerAccessGrantGuard
   alias GolfScoring.Repo
   alias GolfScoring.Scoring.HandicapEntryLock
+  alias GolfScoring.Scoring.PlayerRounds
   alias GolfScoring.Scoring.Services.HandicapBasisSupport
 
   @spec run(Ecto.UUID.t(), Ecto.UUID.t(), Ecto.UUID.t(), map()) ::
@@ -17,6 +18,7 @@ defmodule GolfScoring.Scoring.Services.ConfirmHandicapInputForPlayerGrant do
            {:ok, entry} <- HandicapEntryLock.lock_pre_open!(round_entry_id),
            :ok <- validate_grant_scope(grant, entry, round_id),
            :ok <- require_assigned_tee(entry),
+           :ok <- verify_displayed_round(grant, entry, attrs),
            {:ok, hi} <- require_handicap_index(attrs),
            {:ok, snapshot} <-
              HandicapBasisSupport.upsert_configured!(entry, %{
@@ -36,6 +38,15 @@ defmodule GolfScoring.Scoring.Services.ConfirmHandicapInputForPlayerGrant do
     end)
     |> normalize_result()
   end
+
+  defp verify_displayed_round(grant, entry, %{expected_version: version}) do
+    if Enum.any?(
+         PlayerRounds.list(grant),
+         &(&1.entry == entry.id and &1.editable and &1.version == version)
+       ), do: :ok, else: {:error, :stale_confirmation}
+  end
+
+  defp verify_displayed_round(_, _, _), do: :ok
 
   defp load_active_grant(grant_id) do
     case Ash.get(PlayerAccessGrant, grant_id, authorize?: false) do
