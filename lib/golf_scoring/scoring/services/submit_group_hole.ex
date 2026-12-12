@@ -9,6 +9,7 @@ defmodule GolfScoring.Scoring.Services.SubmitGroupHole do
   alias GolfScoring.Accounts.PlayerAccessGrant
   alias GolfScoring.Accounts.PlayerAccessGrantGuard
   alias GolfScoring.Audit
+  alias GolfScoring.Communications
   alias GolfScoring.Competition.PlayingGroup
   alias GolfScoring.Competition.RoundEntry
   alias GolfScoring.Competition.Services.MysteryRevealCoordinator
@@ -301,6 +302,7 @@ defmodule GolfScoring.Scoring.Services.SubmitGroupHole do
 
     case result do
       {:ok, %{receipt: receipt, idempotent_retry?: true}} ->
+        Communications.after_commit({:hole_submission, receipt.id})
         {:ok, receipt}
 
       {:ok,
@@ -312,6 +314,7 @@ defmodule GolfScoring.Scoring.Services.SubmitGroupHole do
        }} ->
         broadcast!(payload)
         if reveal_created?, do: broadcast_mystery_reveal_changed!(payload.round_id)
+        Communications.after_commit({:hole_submission, receipt.id})
         {:ok, receipt}
 
       {:error, reason} ->

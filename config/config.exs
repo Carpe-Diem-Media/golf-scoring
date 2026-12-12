@@ -60,6 +60,7 @@ config :golf_scoring,
   ash_domains: [
     GolfScoring.Accounts,
     GolfScoring.Audit,
+    GolfScoring.Communications,
     GolfScoring.Competition,
     GolfScoring.GolfCatalog,
     GolfScoring.Scoring

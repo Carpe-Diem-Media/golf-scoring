@@ -3,6 +3,7 @@ defmodule GolfScoring.Competition.Services.OpenRoundTest do
 
   alias Decimal, as: D
   alias Ecto.Adapters.SQL.Sandbox
+  alias GolfScoring.Communications
   alias GolfScoring.Competition
   alias GolfScoring.Competition.{Event, Player}
 
@@ -98,6 +99,44 @@ defmodule GolfScoring.Competition.Services.OpenRoundTest do
                "SELECT count(*) FROM audit_events WHERE target_id = $1::uuid AND action = 'round_scoring_opened'",
                [Ecto.UUID.dump!(f.round.id)]
              ).rows
+  end
+
+  test "opening records the round start and starting hole once per group" do
+    f = complete_round!()
+
+    for {type, hole} <- [round_started: nil, next_hole_ready: hd(f.route).id] do
+      assert {:ok, message} =
+               Communications.create_event_message(f.admin, f.event.id, %{
+                 trigger: type,
+                 round_hole_id: hole,
+                 round_id: f.round.id,
+                 audience: :playing_group,
+                 channels: [:in_app],
+                 body: "Start instructions"
+               })
+
+      assert {:ok, _} = Communications.arm_event_message(f.admin, message)
+    end
+
+    assert {:error, :invalid_opening} =
+             Communications.trigger_workflow_dispatch({:round_started, f.round.id})
+
+    assert {:ok, _} = OpenRound.mark_ready(f.admin, f.event.id, f.round.id)
+    assert {:ok, _} = OpenRound.run(f.admin, f.event.id, f.round.id)
+
+    assert [[2]] =
+             Repo.query!(
+               "SELECT count(*) FROM message_dispatches d JOIN event_messages m ON m.id=d.event_message_id WHERE m.round_id=$1",
+               [Ecto.UUID.dump!(f.round.id)]
+             ).rows
+
+    assert {:ok, dispatches} =
+             Communications.trigger_workflow_dispatch({:round_started, f.round.id})
+
+    assert Enum.sort(Enum.map(dispatches, & &1.trigger_identity)) == [
+             "next_hole_ready:#{f.group.id}:#{hd(f.route).id}",
+             "round_started:#{f.group.id}:#{f.round.id}"
+           ]
   end
 
   test "public competition commands go through the opening gate" do

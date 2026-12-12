@@ -4,6 +4,7 @@ defmodule GolfScoring.Competition.Services.OpenRound do
   require Ash.Query
   alias GolfScoring.Accounts.Checks.ActiveEventRole
   alias GolfScoring.Accounts.EventAuthorityLock
+  alias GolfScoring.Communications
 
   alias GolfScoring.Competition.{
     CompetitionSide,
@@ -46,6 +47,7 @@ defmodule GolfScoring.Competition.Services.OpenRound do
             {:round_scoring_opened, %{event_id: event_id, round_id: round_id}}
           )
 
+          Communications.after_commit({:round_started, round_id})
           {:ok, opening_result}
 
         {_operation, result} ->
