@@ -7,6 +7,7 @@ defmodule GolfScoring.Competition do
   alias GolfScoring.Competition.Services.AcceptRoundEntryWithdrawal
   alias GolfScoring.Competition.Services.AssignGroupRole
   alias GolfScoring.Competition.Services.AssignRoundTee
+  alias GolfScoring.Competition.Services.ChangeSideResult
   alias GolfScoring.Competition.Services.ConfigureMysteryHoleRule
   alias GolfScoring.Competition.Services.ConfigureRoundCompetition
   alias GolfScoring.Competition.Services.ConfigureScoringTrack
@@ -76,6 +77,15 @@ defmodule GolfScoring.Competition do
     resource GolfScoring.Competition.MysteryHoleRule
     resource GolfScoring.Competition.MysteryReveal
   end
+
+  def mark_side_ready_to_finalize(actor, event, round, result),
+    do: ChangeSideResult.run(actor, event, round, result, :mark_ready_to_finalize, nil)
+
+  def finalize_side_result(actor, event, round, result),
+    do: ChangeSideResult.run(actor, event, round, result, :finalize, nil)
+
+  def reopen_side_result(actor, event, round, result, reason),
+    do: ChangeSideResult.run(actor, event, round, result, :reopen, reason)
 
   def mark_round_ready(actor, event_id, round_id),
     do: OpenRound.mark_ready(actor, event_id, round_id)

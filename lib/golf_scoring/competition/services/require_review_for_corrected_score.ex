@@ -81,11 +81,28 @@ defmodule GolfScoring.Competition.Services.RequireReviewForCorrectedScore do
   end
 
   defp supported_side_states?(sides) do
-    states = Enum.map(sides, fn {side, result} -> result_state(result, side) end)
+    Enum.all?(sides, fn {side, result} ->
+      case result_state(result, side) do
+        "provisional" -> true
+        "review_required" -> ResolveScoreQueryWithCorrection.active_scope?() or reopened?(result)
+        _ -> false
+      end
+    end)
+  end
 
-    Enum.all?(states, &(&1 == "provisional")) or
-      (ResolveScoreQueryWithCorrection.active_scope?() and
-         Enum.all?(states, &(&1 in ["provisional", "review_required"])))
+  # A withdrawal or an unrelated review must not grant correction access.
+  defp reopened?(result) do
+    Repo.query!(
+      """
+      SELECT 1 FROM audit_events a
+      JOIN competition_side_results r ON r.id = a.target_id
+      WHERE a.target_type = 'CompetitionSideResult' AND a.target_id = $1
+        AND a.action = 'reopen_side_result'
+        AND (a.changes->>'result_updated_at')::timestamp = r.updated_at
+      LIMIT 1
+      """,
+      [uuid(result)]
+    ).rows == [[1]]
   end
 
   @doc false

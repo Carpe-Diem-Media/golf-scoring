@@ -23,11 +23,42 @@ defmodule GolfScoring.Scoring.Services.FinalizationReadiness do
     end)
   end
 
+  @doc "Rechecks one Side under the lifecycle writer's locks. Unrelated sides may still be playing."
+  def check_locked_side(event, round, side, state) do
+    with false <- open_side_query?(round, side.id),
+         [] <- side_blockers(round, side.id),
+         {:ok,
+          %{
+            standard: [%{holes_completed: 18} = standard],
+            mystery: [%{holes_completed: 18} = mystery],
+            pending_message: nil
+          }, [projection]} <-
+           LoadStandardStandings.locked_side(event, round, side, state),
+         [] <- side_evidence(projection, current_certifications(round)) do
+      {:ok, %{standard: standard.subtotal, mystery: mystery.subtotal}}
+    else
+      _ -> {:error, :side_not_ready}
+    end
+  end
+
+  defp open_side_query?(round, side) do
+    Repo.query!(
+      """
+      SELECT 1 FROM score_queries q
+      JOIN scorecards sc ON sc.id = q.scorecard_id
+      JOIN competition_side_memberships m ON m.round_entry_id = sc.round_entry_id
+      WHERE q.round_id = $1 AND m.competition_side_id = $2 AND q.status IN ('open','escalated')
+      LIMIT 1
+      """,
+      [Ecto.UUID.dump!(round), Ecto.UUID.dump!(side)]
+    ).num_rows > 0
+  end
+
   defp report(round, projection) do
     blockers =
       if(round.state == :scoring_closed, do: [], else: [:scoring_not_closed]) ++
         query_blockers(round.id) ++
-        side_blockers(round.id) ++ projection_blockers(projection, round.id)
+        side_blockers(round.id, nil) ++ projection_blockers(projection, round.id)
 
     {:ok, %{ready?: blockers == [], blockers: Enum.sort(blockers)}}
   end
@@ -41,7 +72,7 @@ defmodule GolfScoring.Scoring.Services.FinalizationReadiness do
     |> Enum.map(&{:open_score_query, &1})
   end
 
-  defp side_blockers(round) do
+  defp side_blockers(round, side) do
     rows =
       Repo.query!(
         """
@@ -58,23 +89,23 @@ defmodule GolfScoring.Scoring.Services.FinalizationReadiness do
         LEFT JOIN competition_side_memberships m ON m.competition_side_id = s.id
         LEFT JOIN round_entries e ON e.id = m.round_entry_id
         LEFT JOIN scorecards sc ON sc.round_entry_id = e.id
-        WHERE s.round_id = $1::uuid
+        WHERE s.round_id = $1::uuid AND ($2::uuid IS NULL OR s.id = $2)
         GROUP BY s.id, sr.state, retirement.id
         """,
-        [Ecto.UUID.dump!(round)]
+        [Ecto.UUID.dump!(round), side && Ecto.UUID.dump!(side)]
       ).rows
 
     case rows do
       [] -> [:missing_competition_sides]
-      _ -> Enum.flat_map(rows, &side_status/1)
+      _ -> Enum.flat_map(rows, &side_status(&1, is_nil(side)))
     end
   end
 
-  defp side_status([id, state, retired, eligible, disputed, review]) do
+  defp side_status([id, state, retired, eligible, disputed, review], require_terminal?) do
     # Accepted retirement alone does not prove administrative closure (GLS-84).
     for {true, code} <- [
           {retired, :retirement_closure_required},
-          {state not in ["excluded", "finalized"], :side_not_terminal},
+          {require_terminal? and state not in ["excluded", "finalized"], :side_not_terminal},
           {state != "excluded" and (eligible != true or disputed == true),
            :eligibility_unresolved},
           {review, :scorecard_under_review}
