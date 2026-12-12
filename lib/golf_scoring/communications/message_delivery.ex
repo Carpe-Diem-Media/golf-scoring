@@ -16,7 +16,16 @@ defmodule GolfScoring.Communications.MessageDelivery do
     identity_index_names unique_recipient_channel:
                            "message_deliveries_unique_recipient_channel_index"
 
+    custom_indexes do
+      index [:next_attempt_at, :id],
+        name: "message_deliveries_due_external",
+        where: "channel IN ('email','whatsapp') AND state IN ('pending','sent')"
+    end
+
     check_constraints do
+      check_constraint :attempt_count, "message_deliveries_nonnegative_attempts",
+        check: "attempt_count >= 0"
+
       check_constraint :read_state, "message_deliveries_read_state",
         check:
           "read_state IS NULL OR (channel = 'in_app' AND state = 'delivered' AND read_state IN ('unseen', 'seen', 'acknowledged'))"
@@ -44,6 +53,13 @@ defmodule GolfScoring.Communications.MessageDelivery do
 
   attributes do
     uuid_primary_key :id
+
+    attribute :attempt_count, :integer do
+      allow_nil? false
+      default 0
+    end
+
+    attribute :next_attempt_at, :utc_datetime_usec
 
     attribute :read_state, :atom do
       constraints one_of: [:unseen, :seen, :acknowledged]

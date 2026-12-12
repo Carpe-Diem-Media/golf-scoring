@@ -1,6 +1,7 @@
 defmodule GolfScoring.Communications.MessageDispatchTest do
   use ExUnit.Case, async: false
   import Ecto.Query
+  import GolfScoring.Communications.DeliveryFixtures, only: [cleanup_after_test: 1]
   alias Ecto.Adapters.SQL.Sandbox
   alias GolfScoring.Communications
   alias GolfScoring.Communications.{MessageDelivery, MessageDispatch}
@@ -438,27 +439,6 @@ defmodule GolfScoring.Communications.MessageDispatchTest do
   end
 
   def capture_commit(_, _, _, _), do: :ok
-
-  defp cleanup_after_test(message) do
-    on_exit(fn ->
-      {:ok, _} =
-        Repo.transaction(fn ->
-          ids = from(d in MessageDispatch, where: d.event_message_id == ^message.id, select: d.id)
-
-          Repo.delete_all(
-            from d in MessageDelivery, where: d.message_dispatch_id in subquery(ids)
-          )
-
-          Repo.delete_all(
-            from a in GolfScoring.Audit.AuditEvent,
-              where: a.target_type == "MessageDispatch" and a.target_id in subquery(ids)
-          )
-
-          Repo.delete_all(from d in MessageDispatch, where: d.event_message_id == ^message.id)
-          Repo.delete_all(from m in Communications.EventMessage, where: m.id == ^message.id)
-        end)
-    end)
-  end
 
   defp draft!(f, trigger, params) do
     attrs =

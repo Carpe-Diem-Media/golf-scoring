@@ -12,8 +12,8 @@ defmodule GolfScoring.Application do
       GolfScoring.Repo,
       {DNSCluster, query: Application.get_env(:golf_scoring, :dns_cluster_query) || :ignore},
       {Phoenix.PubSub, name: GolfScoring.PubSub},
-      # Start a worker by calling: GolfScoring.Worker.start_link(arg)
-      # {GolfScoring.Worker, arg},
+      {GolfScoring.Communications.Workers.ReconcileDeliveries,
+       Application.get_env(:golf_scoring, :delivery_adapters, %{})},
       # Start to serve requests, typically the last entry
       GolfScoringWeb.Endpoint
     ]
