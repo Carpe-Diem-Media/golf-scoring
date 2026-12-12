@@ -7,6 +7,7 @@ defmodule GolfScoringWeb.Admin.ScoreQueriesLiveTest do
   alias GolfScoring.Competition
   alias GolfScoring.Repo
   alias GolfScoring.Scoring
+  alias GolfScoring.Scoring.Services.FinalizationReadiness
   alias GolfScoring.Scoring.Services.PaperRecoveryFixtures, as: Fixtures
 
   setup do
@@ -28,7 +29,33 @@ defmodule GolfScoringWeb.Admin.ScoreQueriesLiveTest do
     role!(f, "scoring_support", "active")
     {:ok, view, html} = live(conn, path(f))
     assert has_element?(view, "#queries-unavailable")
+    refute has_element?(view, "#query-blockers")
     refute html =~ "original private reason"
+  end
+
+  test "round blockers remain visible beyond the first page of decisions", %{conn: conn} do
+    f = fixture!()
+    id = insert_query!(f, hd(f.holes), "escalated")
+
+    Repo.query!("UPDATE score_queries SET inserted_at = timestamp '2025-12-01' WHERE id=$1", [
+      uuid(id)
+    ])
+
+    for _ <- 1..51, do: insert_query!(f, hd(f.holes), "resolved")
+    {:ok, view, _} = live(authenticate(conn, f.admin.email), path(f))
+    refute id in query_ids(render(view))
+    assert has_element?(view, "#query-blockers", "1 query blocks finalization")
+
+    assert has_element?(
+             view,
+             "#query-blockers a[href='/admin/events/#{f.event.id}/rounds/#{f.round.id}/finalization']"
+           )
+
+    view |> element("#toggle-query-blockers") |> render_click()
+    assert query_ids(render(view)) == [id]
+    refute has_element?(view, "#load-more-queries")
+    view |> element("#toggle-query-blockers") |> render_click()
+    assert length(query_ids(render(view))) == 50
   end
 
   test "displays distinct states, revision evidence and picked up scores", %{conn: conn} do
@@ -75,6 +102,7 @@ defmodule GolfScoringWeb.Admin.ScoreQueriesLiveTest do
       assert html =~ text
     end
 
+    assert html =~ "2 queries block finalization"
     assert html =~ "earlier result revision"
     refute html =~ "Resolve query"
     refute html =~ "private override"
@@ -196,6 +224,9 @@ defmodule GolfScoringWeb.Admin.ScoreQueriesLiveTest do
         })
 
       assert html =~ "Decision recorded"
+      assert has_element?(view, "#query-blockers", "No queries block finalization")
+      assert html =~ "Resolution reason: reviewed"
+      assert html =~ "Recorded by staff: #{f.admin.id}"
 
       assert Repo.query!(
                "SELECT status, resolution_reason FROM score_queries WHERE id = $1::uuid",
@@ -264,6 +295,8 @@ defmodule GolfScoringWeb.Admin.ScoreQueriesLiveTest do
       })
 
     assert html =~ "Review the current information"
+    assert html =~ "score revision changed"
+    assert has_element?(view, "#query-blockers", "1 query blocks finalization")
 
     assert Repo.query!("SELECT status FROM score_queries WHERE id = $1::uuid", [uuid(id)]).rows ==
              [["open"]]
@@ -339,6 +372,7 @@ defmodule GolfScoringWeb.Admin.ScoreQueriesLiveTest do
   test "correction resolves current queries and renews verification with audit", %{conn: conn} do
     for status <- [:open, :escalated] do
       f = correction_fixture!(status)
+      assert {:open_score_query, f.query_id} in blockers(f)
       conn = authenticate(conn, f.admin.email)
       {:ok, view, _} = live(conn, path(f))
       render_click(view, "select_decision", %{"id" => f.query_id, "decision" => "correct"})
@@ -353,6 +387,10 @@ defmodule GolfScoringWeb.Admin.ScoreQueriesLiveTest do
           }
         })
 
+      assert html =~ "Score corrected from 4 to 6 strokes"
+      assert html =~ "Current verification: Pending"
+      assert html =~ "Resolution reason: correct count"
+      refute {:open_score_query, f.query_id} in blockers(f)
       assert html =~ "Score corrected"
       assert html =~ "requires verification"
 
@@ -501,6 +539,16 @@ defmodule GolfScoringWeb.Admin.ScoreQueriesLiveTest do
       assert Repo.query!("SELECT status FROM score_queries WHERE id=$1::uuid", [uuid(f.query_id)]).rows ==
                [["open"]]
     end
+  end
+
+  defp blockers(f) do
+    {:ok, {:ok, report}} =
+      Repo.transaction(fn ->
+        Repo.query!("SELECT id FROM rounds WHERE id=$1 FOR UPDATE", [uuid(f.round.id)])
+        FinalizationReadiness.report_locked(Repo.get!(Competition.Round, f.round.id))
+      end)
+
+    report.blockers
   end
 
   defp correction_fixture!(status) do
