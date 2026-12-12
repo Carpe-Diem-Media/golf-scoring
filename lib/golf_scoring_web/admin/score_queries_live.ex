@@ -8,6 +8,7 @@ defmodule GolfScoringWeb.Admin.ScoreQueriesLive do
   def mount(%{"event_id" => event_id, "round_id" => round_id}, _session, socket) do
     {:ok,
      socket
+     |> assign(:blockers_only, false)
      |> assign(:staff, socket.assigns[:current_staffuser])
      |> assign(:event_id, event_id)
      |> assign(:round_id, round_id)
@@ -24,6 +25,10 @@ defmodule GolfScoringWeb.Admin.ScoreQueriesLive do
   end
 
   @impl true
+  def handle_event("toggle_blockers", _, socket) do
+    {:noreply, socket |> update(:blockers_only, &(!&1)) |> assign(:message, nil) |> refresh()}
+  end
+
   def handle_event("refresh", _params, socket), do: {:noreply, refresh(socket)}
 
   def handle_event("load_more", _params, %{assigns: %{next_cursor: nil}} = socket),
@@ -81,6 +86,15 @@ defmodule GolfScoringWeb.Admin.ScoreQueriesLive do
 
         {:error, :not_found_or_forbidden} ->
           {:noreply, unavailable(socket)}
+
+        {:error, :stale_revision} ->
+          {:noreply,
+           socket
+           |> assign(
+             :message,
+             "The score revision changed. Review the current information before trying again."
+           )
+           |> refresh()}
 
         {:error, _} ->
           {:noreply,
@@ -215,7 +229,7 @@ defmodule GolfScoringWeb.Admin.ScoreQueriesLive do
           socket.assigns.staff,
           socket.assigns.event_id,
           socket.assigns.round_id,
-          opts
+          Keyword.put(opts, :blockers_only, socket.assigns.blockers_only)
         )
       rescue
         _ -> {:error, :unavailable}
@@ -247,6 +261,7 @@ defmodule GolfScoringWeb.Admin.ScoreQueriesLive do
         |> assign(:loaded, loaded)
         |> maybe_clear_selection(reset?)
         |> assign(:available?, true)
+        |> assign(:blocker_count, page.blocker_count)
         |> assign(:next_cursor, page.next_cursor)
         |> assign(:empty?, reset? and page.items == [])
         |> stream(:queries, page.items, reset: reset?)
@@ -271,7 +286,7 @@ defmodule GolfScoringWeb.Admin.ScoreQueriesLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash}>
+    <Layouts.app flash={@flash} current_scope={%{staff: @staff}}>
       <AppShell.staff
         flash={@flash}
         page_title="Score queries"
@@ -285,19 +300,36 @@ defmodule GolfScoringWeb.Admin.ScoreQueriesLive do
         </section>
         <section :if={@available?} id="score-query-review" class="space-y-5">
           <div class="flex flex-wrap items-center justify-between gap-3">
-            <p>Review recorded queries and their current score evidence.</p>
-            <button
-              type="button"
-              id="refresh-queries"
-              phx-click="refresh"
-              class="min-h-11 rounded-lg border border-base-content px-4 py-2 text-sm font-semibold hover:bg-base-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-base-content"
-            >Refresh</button>
+            <div id="query-blockers">
+              <p role="status" class="text-lg font-semibold">{blocker_summary(@blocker_count)}</p>
+              <.link
+                navigate={~p"/admin/events/#{@event_id}/rounds/#{@round_id}/finalization"}
+                class="inline-flex min-h-11 items-center underline underline-offset-4 focus-visible:outline-2"
+              >Review round finalization</.link>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button
+                :if={@blocker_count > 0 || @blockers_only}
+                id="toggle-query-blockers"
+                type="button"
+                phx-click="toggle_blockers"
+                class="min-h-11 border border-base-content px-4 py-2 text-sm font-semibold hover:bg-base-200 active:bg-base-300 disabled:cursor-wait focus-visible:outline-2 focus-visible:outline-offset-2"
+              >
+                {if @blockers_only, do: "Show all queries", else: "Show blockers only"}
+              </button>
+              <button
+                type="button"
+                id="refresh-queries"
+                phx-click="refresh"
+                class="min-h-11 border border-base-content px-4 py-2 text-sm font-semibold hover:bg-base-200 active:bg-base-300 disabled:cursor-wait focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-base-content"
+              >Refresh</button>
+            </div>
           </div>
           <p :if={@message} id="decision-message" role="status">{@message}</p>
           <section
             :if={@selection}
             aria-labelledby="decision-heading"
-            class="space-y-3 border border-base-300 p-4"
+            class="space-y-3 border border-base-300 p-4 [overflow-wrap:anywhere] [&_.label]:text-base-content"
           >
             <h2 id="decision-heading" class="font-semibold">
               Confirm {decision_label(@selection.decision)}
@@ -340,15 +372,23 @@ defmodule GolfScoringWeb.Admin.ScoreQueriesLive do
               >Cancel</button>
             </.form>
           </section>
-          <p :if={@empty?} id="queries-empty">There are no score queries for this round.</p>
+          <p :if={@empty?} id="queries-empty">
+            {if @blockers_only,
+              do: "No unresolved queries remain.",
+              else: "There are no score queries for this round."}
+          </p>
           <ul
             id="score-queries"
             phx-update="stream"
             class="divide-y divide-base-300 border-y border-base-300"
           >
-            <li :for={{dom_id, query} <- @streams.queries} id={dom_id} class="space-y-2 py-4">
+            <li
+              :for={{dom_id, query} <- @streams.queries}
+              id={dom_id}
+              class="space-y-2 py-4 [overflow-wrap:anywhere]"
+            >
               <div class="flex flex-wrap justify-between gap-2">
-                <h2 class="font-semibold">{query.player_name} — Hole {query.display_hole_number}</h2>
+                <h2 class="font-semibold">{query.player_name} · Hole {query.display_hole_number}</h2>
                 <p class="font-semibold">{label(query.status)}</p>
               </div>
               <p>Current score: {score(query)}</p>
@@ -372,7 +412,7 @@ defmodule GolfScoringWeb.Admin.ScoreQueriesLive do
                   phx-value-decision="resolve"
                   aria-label={"Resolve without score change for #{query.player_name}, hole #{query.display_hole_number}"}
                   class="min-h-11 rounded-lg border border-base-content px-4 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-base-content"
-                >Resolve — no score change</button>
+                >Resolve without score change</button>
                 <button
                   :if={query.current_outcome == :holed_out}
                   type="button"
@@ -392,6 +432,9 @@ defmodule GolfScoringWeb.Admin.ScoreQueriesLive do
                 >Dismiss</button>
               </div>
               <div :if={query.status in [:resolved, :dismissed]}>
+                <p :if={query.original_strokes} class="font-semibold">
+                  Score corrected from {query.original_strokes} to {query.corrected_strokes} strokes
+                </p>
                 <p>Resolution reason: {query.resolution_reason}</p>
                 <p>Recorded at: {to_string(query.resolved_at)}</p>
                 <p :if={query.resolved_by_staff_user_id}>
@@ -408,13 +451,17 @@ defmodule GolfScoringWeb.Admin.ScoreQueriesLive do
             type="button"
             id="load-more-queries"
             phx-click="load_more"
-            class="min-h-11 rounded-lg border border-base-content px-4 py-2 text-sm font-semibold hover:bg-base-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-base-content"
+            class="min-h-11 border border-base-content px-4 py-2 text-sm font-semibold hover:bg-base-200 active:bg-base-300 disabled:cursor-wait focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-base-content"
           >Load more</button>
         </section>
       </AppShell.staff>
     </Layouts.app>
     """
   end
+
+  defp blocker_summary(0), do: "No queries block finalization"
+  defp blocker_summary(1), do: "1 query blocks finalization"
+  defp blocker_summary(count), do: "#{count} queries block finalization"
 
   defp decision_label("resolve"), do: "resolve without score change"
   defp decision_label("dismiss"), do: "dismissal"

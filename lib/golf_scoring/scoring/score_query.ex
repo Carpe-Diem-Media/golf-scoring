@@ -11,6 +11,8 @@ defmodule GolfScoring.Scoring.ScoreQuery do
 
   use Ash.Resource, domain: GolfScoring.Scoring, data_layer: AshPostgres.DataLayer
 
+  def unresolved_statuses, do: [:open, :escalated]
+
   postgres do
     table "score_queries"
     repo GolfScoring.Repo

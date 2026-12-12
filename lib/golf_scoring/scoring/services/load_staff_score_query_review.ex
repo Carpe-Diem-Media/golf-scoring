@@ -3,14 +3,18 @@ defmodule GolfScoring.Scoring.Services.LoadStaffScoreQueryReview do
 
   alias GolfScoring.Accounts.StaffUser
   alias GolfScoring.Repo
+  alias GolfScoring.Scoring.ScoreQuery
 
   @sql """
-  SELECT page.id::text, page.status, page.reason, page.hole_result_revision,
+  SELECT (SELECT count(*) FROM score_queries blocked
+          WHERE blocked.round_id = r.id AND blocked.status = ANY($7::text[])),
+         page.id::text, page.status, page.reason, page.hole_result_revision,
          page.current_revision, page.verification_status, page.historical_status,
          page.resolution_reason, page.resolved_at, page.resolved_by_staff_user_id::text,
          page.resolved_by_round_entry_id::text, page.hole_result_id::text,
          page.scorecard_id::text, page.inserted_at, page.player_name, page.playing_group_id::text,
-         page.display_hole_number, page.play_order, page.current_outcome, page.current_gross_strokes
+         page.display_hole_number, page.play_order, page.current_outcome, page.current_gross_strokes,
+         page.original_gross_strokes, page.new_gross_strokes
   FROM rounds r
   JOIN staff_users staff ON staff.id = $1::uuid AND staff.status = 'active'
   LEFT JOIN LATERAL (
@@ -23,10 +27,12 @@ defmodule GolfScoring.Scoring.Services.LoadStaffScoreQueryReview do
            q.resolved_by_round_entry_id, q.hole_result_id, q.scorecard_id, q.inserted_at,
            player.first_name || ' ' || player.surname AS player_name, entry.playing_group_id,
            hole.display_hole_number, hole.play_order, hr.outcome AS current_outcome,
-           hr.gross_strokes AS current_gross_strokes
+           hr.gross_strokes AS current_gross_strokes,
+           revision.original_gross_strokes, revision.new_gross_strokes
     FROM (
       SELECT * FROM score_queries candidate
       WHERE candidate.round_id = r.id
+        AND (NOT $8::boolean OR candidate.status = ANY($7::text[]))
         AND ($4::timestamp IS NULL OR (candidate.inserted_at, candidate.id) < ($4::timestamp, $5::uuid))
       ORDER BY candidate.inserted_at DESC, candidate.id DESC
       LIMIT $6
@@ -36,6 +42,8 @@ defmodule GolfScoring.Scoring.Services.LoadStaffScoreQueryReview do
     JOIN round_entries entry ON entry.id = card.round_entry_id AND entry.round_id = r.id
     JOIN players player ON player.id = entry.player_id
     JOIN round_holes hole ON hole.id = hr.round_hole_id AND hole.round_id = r.id
+    LEFT JOIN score_revisions revision ON revision.source_query_id = q.id AND revision.hole_result_id = hr.id
+      AND revision.original_revision = q.hole_result_revision
     LEFT JOIN score_verifications current_v ON current_v.hole_result_id = hr.id
       AND current_v.hole_result_revision = hr.revision
   ) page ON true
@@ -50,13 +58,24 @@ defmodule GolfScoring.Scoring.Services.LoadStaffScoreQueryReview do
     with {:ok, staff_id} <- Ecto.UUID.cast(staff_id),
          {:ok, event_id} <- Ecto.UUID.cast(event_id),
          {:ok, round_id} <- Ecto.UUID.cast(round_id),
-         {:ok, limit, cursor_time, cursor_id} <- options(opts) do
-      params = [uuid(staff_id), uuid(event_id), uuid(round_id), cursor_time, cursor_id, limit + 1]
+         {:ok, limit, cursor_time, cursor_id, blockers_only} <- options(opts) do
+      statuses = Enum.map(ScoreQuery.unresolved_statuses(), &Atom.to_string/1)
+
+      params = [
+        uuid(staff_id),
+        uuid(event_id),
+        uuid(round_id),
+        cursor_time,
+        cursor_id,
+        limit + 1,
+        statuses,
+        blockers_only
+      ]
 
       case Repo.query!(@sql, params).rows do
         [] -> {:error, :not_found_or_forbidden}
-        [[nil | _]] -> {:ok, %{items: [], next_cursor: nil}}
-        rows -> page(rows, limit)
+        [[count, nil | _]] -> {:ok, %{items: [], next_cursor: nil, blocker_count: count}}
+        [[count | _] | _] = rows -> page(rows, limit, count)
       end
     else
       _ -> {:error, :invalid_input}
@@ -66,13 +85,16 @@ defmodule GolfScoring.Scoring.Services.LoadStaffScoreQueryReview do
   def run(_, _, _, _), do: {:error, :invalid_input}
 
   defp options(opts) when is_list(opts) do
-    if Keyword.keyword?(opts) and Keyword.keys(opts) -- [:limit, :cursor] == [] and
+    if Keyword.keyword?(opts) and Keyword.keys(opts) -- [:limit, :cursor, :blockers_only] == [] and
          length(Keyword.keys(opts)) == length(Enum.uniq(Keyword.keys(opts))) do
       limit = Keyword.get(opts, :limit, 50)
 
-      with true <- is_integer(limit) and limit in 1..50,
+      blockers_only = Keyword.get(opts, :blockers_only, false)
+
+      with true <- is_boolean(blockers_only),
+           true <- is_integer(limit) and limit in 1..50,
            {:ok, time, id} <- cursor(Keyword.get(opts, :cursor)) do
-        {:ok, limit, time, id}
+        {:ok, limit, time, id, blockers_only}
       else
         _ -> {:error, :invalid_input}
       end
@@ -105,14 +127,15 @@ defmodule GolfScoring.Scoring.Services.LoadStaffScoreQueryReview do
 
   defp cursor(_), do: {:error, :invalid_cursor}
 
-  defp page(rows, limit) do
+  defp page(rows, limit, count) do
     items = rows |> Enum.take(limit) |> Enum.map(&item/1)
     last = List.last(items)
     next = if length(rows) > limit, do: %{inserted_at: last.inserted_at, id: last.id}
-    {:ok, %{items: items, next_cursor: next}}
+    {:ok, %{items: items, next_cursor: next, blocker_count: count}}
   end
 
   defp item([
+         _count,
          id,
          status,
          reason,
@@ -132,7 +155,9 @@ defmodule GolfScoring.Scoring.Services.LoadStaffScoreQueryReview do
          display_hole_number,
          play_order,
          current_outcome,
-         current_gross_strokes
+         current_gross_strokes,
+         original_strokes,
+         corrected_strokes
        ]) do
     %{
       id: id,
@@ -156,6 +181,8 @@ defmodule GolfScoring.Scoring.Services.LoadStaffScoreQueryReview do
       display_hole_number: display_hole_number,
       play_order: play_order,
       current_outcome: String.to_existing_atom(current_outcome),
+      original_strokes: original_strokes,
+      corrected_strokes: corrected_strokes,
       current_gross_strokes: current_gross_strokes
     }
   end

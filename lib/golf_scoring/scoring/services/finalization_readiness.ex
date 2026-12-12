@@ -157,7 +157,7 @@ defmodule GolfScoring.Scoring.Services.FinalizationReadiness do
   defp query_blockers(round) do
     Repo.all(
       from q in ScoreQuery,
-        where: q.round_id == ^round and q.status in [:open, :escalated],
+        where: q.round_id == ^round and q.status in ^ScoreQuery.unresolved_statuses(),
         select: q.id
     )
     |> Enum.map(&{:open_score_query, &1})
