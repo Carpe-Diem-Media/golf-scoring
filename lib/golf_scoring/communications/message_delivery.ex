@@ -17,6 +17,10 @@ defmodule GolfScoring.Communications.MessageDelivery do
                            "message_deliveries_unique_recipient_channel_index"
 
     check_constraints do
+      check_constraint :read_state, "message_deliveries_read_state",
+        check:
+          "read_state IS NULL OR (channel = 'in_app' AND state = 'delivered' AND read_state IN ('unseen', 'seen', 'acknowledged'))"
+
       check_constraint :state, "message_deliveries_valid_state",
         check: "state IN ('pending', 'sent', 'delivered', 'failed')"
 
@@ -40,6 +44,10 @@ defmodule GolfScoring.Communications.MessageDelivery do
 
   attributes do
     uuid_primary_key :id
+
+    attribute :read_state, :atom do
+      constraints one_of: [:unseen, :seen, :acknowledged]
+    end
 
     attribute :recipient_identity, :string do
       allow_nil? false
