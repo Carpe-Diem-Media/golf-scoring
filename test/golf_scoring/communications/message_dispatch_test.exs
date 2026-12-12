@@ -324,6 +324,32 @@ defmodule GolfScoring.Communications.MessageDispatchTest do
   end
 
   @tag :connections
+  test "in-app delivery does not contend with scoring for the armed message lock", %{f: f} do
+    message = arm!(f, :holes_completed, %{milestone: 1})
+    cleanup_after_test(message)
+    {:ok, receipt} = StandingsFixtures.submit(f, f.group, f.entries, f.start_hole, 0)
+
+    assert {:ok, {:ok, %{state: :completed}}} =
+             Repo.transaction(fn ->
+               assert {:ok, [dispatch]} =
+                        Communications.trigger_workflow_dispatch({:hole_submission, receipt.id})
+
+               Task.async(fn ->
+                 Sandbox.unboxed_run(Repo, fn ->
+                   {:ok, result} =
+                     Repo.transaction(fn ->
+                       Repo.query!("SET LOCAL lock_timeout = '1s'")
+                       Communications.deliver_in_app(dispatch.id)
+                     end)
+
+                   result
+                 end)
+               end)
+               |> Task.await()
+             end)
+  end
+
+  @tag :connections
   test "two transactions replay a manual request and groups fire independently", %{f: f} do
     message = arm!(f, :holes_completed, %{milestone: 1, audience: :all_event_players})
 

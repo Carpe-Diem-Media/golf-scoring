@@ -31,7 +31,7 @@ defmodule GolfScoring.Communications.InAppDelivery do
           join: m in EventMessage,
           on: m.id == d.event_message_id,
           where: d.id == ^id and ^:in_app in m.channels and m.state != :cancelled,
-          lock: fragment("FOR UPDATE OF ? FOR SHARE OF ?", d, m)
+          lock: fragment("FOR UPDATE OF ?", d)
       ) || Repo.rollback(:unavailable)
 
     if dispatch.state in [:pending, :dispatching, :partially_completed] do
