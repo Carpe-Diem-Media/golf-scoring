@@ -56,7 +56,7 @@ defmodule GolfScoringWeb.Router do
 
     live_session :player,
       on_mount: [{GolfScoringWeb.Player.LiveMount, :require_grant}] do
-      live "/", HomeLive, :index
+      live "/", EventPortalLive, :index
     end
   end
 
