@@ -119,12 +119,14 @@ body {
   overflow-wrap: anywhere;
 }
 
-#group-support button:active {
+#group-support button:active,
+#message-monitor button:active {
   background-color: var(--color-base-content);
   color: var(--color-base-100);
 }
 
-#group-support button:disabled {
+#group-support button:disabled,
+#message-monitor button:disabled {
   background-color: var(--color-base-200);
   color: var(--color-base-content);
   border-style: dashed;

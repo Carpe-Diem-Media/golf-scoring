@@ -386,6 +386,12 @@ defmodule GolfScoringWeb.AppShell do
 
     [
       nav_item(
+        "staff-nav-messages",
+        "Messages",
+        ~p"/admin/events/#{event_id}/messages",
+        current_path
+      ),
+      nav_item(
         "staff-nav-roles",
         "Event roles",
         ~p"/admin/events/#{event_id}/staff",
@@ -412,6 +418,12 @@ defmodule GolfScoringWeb.AppShell do
          current_path: current_path
        }) do
     [
+      nav_item(
+        "staff-nav-messages",
+        "Messages",
+        ~p"/admin/events/#{event_id}/messages?round_id=#{round_id}",
+        current_path
+      ),
       nav_item(
         "staff-nav-roles",
         "Event roles",

@@ -100,6 +100,7 @@ defmodule GolfScoringWeb.Router do
 
     ash_authentication_live_session :admin_staff do
       live "/", GolfScoringWeb.Admin.DashboardLive, :index
+      live "/events/:event_id/messages", GolfScoringWeb.Admin.MessagesLive, :index
       live "/events/:event_id/course-setup", GolfScoringWeb.Admin.CourseSetupLive, :index
       live "/staff", GolfScoringWeb.Admin.StaffLive, :accounts
       live "/events/:event_id/staff", GolfScoringWeb.Admin.StaffLive, :roles
