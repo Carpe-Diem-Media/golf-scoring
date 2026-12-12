@@ -252,6 +252,8 @@ defmodule GolfScoringWeb.StandingsFixtures do
     round = uuid(f.round.id)
 
     for {sql, params} <- [
+          {"DELETE FROM side_competition_target_holes WHERE round_id = $1::uuid", [round]},
+          {"DELETE FROM side_competitions WHERE round_id = $1::uuid", [round]},
           {"DELETE FROM round_entry_participation_rulings WHERE round_id = $1::uuid", [round]},
           {"DELETE FROM score_queries WHERE round_id = $1::uuid", [round]},
           {"DELETE FROM score_verifications WHERE round_id = $1::uuid", [round]},

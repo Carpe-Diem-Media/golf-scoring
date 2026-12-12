@@ -120,6 +120,7 @@ body {
 }
 
 #group-support button:active,
+#admin-dashboard button:active,
 #registration button:active,
 #confirmation button:active,
 #message-monitor button:active {
@@ -128,6 +129,7 @@ body {
 }
 
 #group-support button:disabled,
+#admin-dashboard button:disabled,
 #registration button:disabled,
 #confirmation button:disabled,
 #message-monitor button:disabled {
