@@ -230,21 +230,23 @@ defmodule GolfScoringWeb.Admin.SponsorsLive do
   defp preview(assigns) do
     ~H"""
     <p :if={@content.description}>{@content.description}</p>
-    <a
-      :if={@content.link}
-      href={@content.link.href}
-      rel={@content.link.rel}
-      referrerpolicy={@content.link.referrerpolicy}
-      class="inline-flex min-h-11 items-center underline underline-offset-4 focus-visible:outline-2"
-    >Visit website</a>
-    <img
-      :if={@content.image}
-      src={@content.image.src}
-      alt={@content.image.alt}
-      loading="lazy"
-      referrerpolicy="no-referrer"
-      class="max-h-24 max-w-full object-contain"
-    />
+    <div :if={@content.link || @content.image} class="flex flex-wrap gap-x-5">
+      <a
+        :if={@content.link}
+        href={@content.link.href}
+        rel={@content.link.rel}
+        referrerpolicy={@content.link.referrerpolicy}
+        class="inline-flex min-h-11 items-center underline underline-offset-4 focus-visible:outline-2"
+      >Visit website</a>
+      <a
+        :if={@content.image}
+        href={@content.image.src}
+        target="_blank"
+        rel="noreferrer noopener"
+        referrerpolicy={@content.image.referrerpolicy}
+        class="inline-flex min-h-11 items-center underline underline-offset-4 focus-visible:outline-2"
+      >Open image in new tab</a>
+    </div>
     """
   end
 

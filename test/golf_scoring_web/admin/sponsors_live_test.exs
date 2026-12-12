@@ -17,6 +17,7 @@ defmodule GolfScoringWeb.Admin.SponsorsLiveTest do
     view |> form("#new-sponsor", sponsor: %{name: "Valley & Co"}) |> render_submit()
     assert has_element?(view, "#sponsors", "Valley & Co")
     refute has_element?(view, "#sponsors img")
+    refute has_element?(view, "#sponsors a", "Open image")
   end
 
   test "draft, publish and archive placements on each event surface", %{conn: conn, f: f} do
@@ -91,7 +92,14 @@ defmodule GolfScoringWeb.Admin.SponsorsLiveTest do
              "#sponsors a[href='https://example.org'][rel='noreferrer noopener'][referrerpolicy='no-referrer']"
            )
 
-    assert has_element?(view, "#sponsors img[loading=lazy][referrerpolicy='no-referrer']")
+    refute has_element?(view, "#sponsors img")
+
+    assert has_element?(
+             view,
+             "#sponsors a[href='https://missing.invalid/logo.png'][target='_blank'][rel='noreferrer noopener'][referrerpolicy='no-referrer']",
+             "Open image"
+           )
+
     assert has_element?(view, "#sponsors h2", "Valley & Co")
   end
 
