@@ -191,15 +191,18 @@ defmodule GolfScoring.Competition.Services.ConfigureRoundLayout do
     existing_by_course_hole = Map.new(existing, &{&1.course_hole_id, &1})
     desired_set = MapSet.new(course_hole_ids)
 
-    for row <- existing, row.course_hole_id not in desired_set do
+    {retained, removed} = Enum.split_with(existing, &(&1.course_hole_id in desired_set))
+
+    if removed != [] and targets_side_competition?(removed) do
+      Repo.rollback(:side_competition_blocks_route_change)
+    end
+
+    for row <- removed do
       RoundHole
       |> Ash.get!(row.id, authorize?: false)
       |> Ash.Changeset.for_destroy(:remove_layout_row, %{})
       |> Ash.destroy!(authorize?: false)
     end
-
-    retained =
-      Enum.filter(existing, fn row -> row.course_hole_id in desired_set end)
 
     Enum.with_index(retained, 1)
     |> Enum.each(fn {row, index} ->
@@ -239,6 +242,18 @@ defmodule GolfScoring.Competition.Services.ConfigureRoundLayout do
       end)
 
     {:ok, route_rows}
+  end
+
+  defp targets_side_competition?(removed) do
+    ids = Enum.map(removed, &Ecto.UUID.dump!(&1.id))
+
+    [[targeted]] =
+      Repo.query!(
+        "SELECT EXISTS (SELECT 1 FROM side_competition_target_holes WHERE round_hole_id = ANY($1::uuid[]))",
+        [ids]
+      ).rows
+
+    targeted
   end
 
   defp normalize_result({:ok, route}) when is_list(route), do: {:ok, route}
