@@ -383,6 +383,12 @@ defmodule GolfScoringWeb.AppShell do
 
     [
       nav_item(
+        "staff-nav-sponsors",
+        "Sponsors",
+        ~p"/admin/events/#{event_id}/sponsors",
+        current_path
+      ),
+      nav_item(
         "staff-nav-course-setup",
         "Course setup",
         course_path,
@@ -397,6 +403,12 @@ defmodule GolfScoringWeb.AppShell do
          current_path: current_path
        }) do
     [
+      nav_item(
+        "staff-nav-sponsors",
+        "Sponsors",
+        ~p"/admin/events/#{event_id}/sponsors",
+        current_path
+      ),
       nav_item(
         "staff-nav-course-setup",
         "Course setup",
