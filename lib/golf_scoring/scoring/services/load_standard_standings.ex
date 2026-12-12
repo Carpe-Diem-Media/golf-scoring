@@ -1,12 +1,15 @@
 defmodule GolfScoring.Scoring.Services.LoadStandardStandings do
   @moduledoc """
-  Internal Standard standings derived from one read-only PostgreSQL snapshot.
+  Internal Standard and combined standings derived from one read-only PostgreSQL snapshot.
 
   The caller of `run/3` is responsible for authorization. No result certifies finality.
   """
 
+  import Ecto.Query, only: [from: 2]
+
   alias GolfScoring.Accounts.Checks.ActiveEventRole
   alias GolfScoring.Accounts.StaffUser
+  alias GolfScoring.Competition.{MysteryHoleRule, MysteryReveal, RoundCompetition, ScoringTrack}
   alias GolfScoring.Repo
   alias GolfScoring.Scoring.Services.{Leaderboard, LoadSideHolePoints, LoadStandardSideHoles}
 
@@ -25,11 +28,21 @@ defmodule GolfScoring.Scoring.Services.LoadStandardStandings do
 
   @doc "Loads provisional standings for staff with an active Event administration role."
   def run_for_staff(actor, event_id, round_id, scoring_track_id) do
+    case Ecto.UUID.dump(scoring_track_id) do
+      {:ok, track} -> staff_read(actor, event_id, round_id, track)
+      :error -> {:error, :invalid_scope}
+    end
+  end
+
+  @doc "Loads both locked tracks for authorized staff from a single snapshot."
+  def run_both_for_staff(actor, event_id, round_id),
+    do: staff_read(actor, event_id, round_id, :both)
+
+  defp staff_read(actor, event_id, round_id, track) do
     with %StaffUser{id: actor_id} <- actor,
          {:ok, _} <- Ecto.UUID.dump(actor_id),
          {:ok, event} <- Ecto.UUID.dump(event_id),
          {:ok, round} <- Ecto.UUID.dump(round_id),
-         {:ok, track} <- Ecto.UUID.dump(scoring_track_id),
          false <- Repo.in_transaction?() do
       staff_transaction(actor_id, event_id, round_id, event, round, track)
     else
@@ -70,6 +83,19 @@ defmodule GolfScoring.Scoring.Services.LoadStandardStandings do
     projection(event_id, round_id, event, round, track_id)
   end
 
+  defp projection(event_id, round_id, event, round, :both) do
+    with {:ok, standard, mystery} <- locked_tracks(event_id, round_id),
+         {:ok, sides} <- load_sides(round, standard.round_competition_id),
+         {:ok, mapping} <- load_mapping(event, round),
+         {:ok, projections} <- project_sides(sides, event_id, round_id),
+         {:ok, rows} <- Leaderboard.project(standard, projections, mapping),
+         {rules, reveals} <- mystery_evidence(mystery),
+         {:ok, result} <-
+           Leaderboard.project_mystery(mystery, projections, mapping, rules, reveals) do
+      {:ok, %{standard: rows, mystery: result.rows, pending_message: result.pending_message}}
+    end
+  end
+
   defp projection(event_id, round_id, event, round, track_id) do
     with {:ok, competition, track} <- load_track(event, round, track_id),
          {:ok, sides} <- load_sides(round, competition),
@@ -77,6 +103,56 @@ defmodule GolfScoring.Scoring.Services.LoadStandardStandings do
          {:ok, projections} <- project_sides(sides, event_id, round_id) do
       Leaderboard.project(track, projections, mapping)
     end
+  end
+
+  defp locked_tracks(event_id, round_id) do
+    tracks =
+      Repo.all(
+        from t in ScoringTrack,
+          join: c in RoundCompetition,
+          on: c.id == t.round_competition_id,
+          where:
+            t.event_id == ^event_id and t.round_id == ^round_id and
+              c.event_id == ^event_id and c.round_id == ^round_id and c.is_primary and
+              c.solo_normalization_policy_identifier == "companion_max_p_minus_one_v1" and
+              t.configuration_state == :locked,
+          order_by: [asc: t.is_primary]
+      )
+
+    case tracks do
+      [
+        %ScoringTrack{
+          track_type: :standard_better_ball,
+          is_primary: false,
+          visibility_policy_identifier: "leaderboard_v1",
+          round_competition_id: id
+        } = standard,
+        %ScoringTrack{
+          track_type: :mystery,
+          is_primary: true,
+          visibility_policy_identifier: "staff_only_v1",
+          round_competition_id: id
+        } = mystery
+      ] ->
+        {:ok, standard, mystery}
+
+      _ ->
+        {:error, :invalid_scope}
+    end
+  end
+
+  defp mystery_evidence(track) do
+    {rules, reveals} =
+      Repo.all(
+        from rule in MysteryHoleRule,
+          left_join: reveal in MysteryReveal,
+          on: reveal.mystery_hole_rule_id == rule.id,
+          where: rule.scoring_track_id == ^track.id and rule.round_id == ^track.round_id,
+          select: {rule, reveal}
+      )
+      |> Enum.unzip()
+
+    {rules, Enum.reject(reveals, &is_nil/1)}
   end
 
   defp load_track(event, round, track) do
