@@ -10,6 +10,14 @@ defmodule GolfScoring.Accounts.EventStaffAssignmentGuard do
   alias GolfScoring.Repo
 
   @impl true
+  def change(changeset, [operation: :recover], %{bulk?: true}) do
+    # Ash checks the whole batch before inserting, so each item could see zero admins.
+    Ash.Changeset.add_error(changeset,
+      field: :event_id,
+      message: "recover one Event Admin at a time"
+    )
+  end
+
   def change(changeset, opts, context) do
     operation = Keyword.fetch!(opts, :operation)
     actor_id = if is_map(context.actor), do: Map.get(context.actor, :id), else: nil

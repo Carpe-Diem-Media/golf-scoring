@@ -428,6 +428,19 @@ defmodule GolfScoring.Competition.EventTest do
     end
   end
 
+  test "bulk recovery cannot grant multiple Event Admins against the same empty event" do
+    event = create_event!()
+    actor = create_system_admin!()
+    inputs = for _ <- 1..2, do: %{event_id: event.id, staff_user_id: create_staff_user!().id}
+
+    result =
+      Accounts.recover_event_admin(inputs, actor: actor, bulk_options: [return_errors?: true])
+
+    assert effective_event_admin_count(event.id) == 0
+    assert event_audits(event.id) == []
+    assert %Ash.BulkResult{status: :error} = result
+  end
+
   test "recovery creates a fresh assignment and one audit without granting the actor event authority" do
     event = create_event!()
     actor = create_system_admin!()
