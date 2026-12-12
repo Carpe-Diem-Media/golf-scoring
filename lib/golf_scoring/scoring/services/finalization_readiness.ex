@@ -8,7 +8,8 @@ defmodule GolfScoring.Scoring.Services.FinalizationReadiness do
 
   import Ecto.Query, only: [from: 2]
 
-  alias GolfScoring.Competition.Round
+  alias GolfScoring.Accounts.Checks.ActiveEventRole
+  alias GolfScoring.Competition.{CompetitionSideResult, Round}
   alias GolfScoring.Repo
   alias GolfScoring.Scoring.ScoreQuery
   alias GolfScoring.Scoring.Services.LoadStandardStandings
@@ -20,6 +21,93 @@ defmodule GolfScoring.Scoring.Services.FinalizationReadiness do
         nil -> {:error, :not_found_or_forbidden}
         round -> report(round, projection)
       end
+    end)
+  end
+
+  @doc "Reads display labels, expected versions and blockers in the same authorized snapshot."
+  def operations(actor, event_id, round_id) do
+    LoadStandardStandings.with_combined_snapshot(actor, event_id, round_id, fn projection ->
+      case Repo.get_by(Round, id: round_id, event_id: event_id) do
+        nil ->
+          {:error, :not_found_or_forbidden}
+
+        round ->
+          {:ok, readiness} = report(round, projection)
+
+          {:ok,
+           Map.merge(readiness, %{
+             round: round,
+             admin?: ActiveEventRole.authorized?(actor.id, event_id, [:event_admin]),
+             details: details(round.id, readiness.blockers)
+           })}
+      end
+    end)
+  end
+
+  defp details(_, []), do: []
+
+  defp details(round, blockers) do
+    param = [Ecto.UUID.dump!(round)]
+
+    members =
+      Repo.query!(
+        """
+        SELECT e.id::text, p.first_name || ' ' || p.surname, m.competition_side_id::text
+        FROM round_entries e JOIN players p ON p.id = e.player_id
+        LEFT JOIN competition_side_memberships m ON m.round_entry_id = e.id
+        WHERE e.round_id = $1 ORDER BY p.surname, p.first_name
+        """,
+        param
+      ).rows
+
+    names = Map.new(members, fn [id, name, _] -> {id, name} end)
+    sides = Enum.group_by(members, &List.last/1, &Enum.at(&1, 1))
+
+    holes =
+      Repo.query!(
+        "SELECT id::text, display_hole_number FROM round_holes WHERE round_id=$1",
+        param
+      ).rows
+      |> Map.new(fn [id, n] -> {id, n} end)
+
+    evidence =
+      Repo.query!(
+        """
+        SELECT h.id::text, s.round_entry_id::text, h.round_hole_id::text, q.id::text
+        FROM hole_results h JOIN scorecards s ON s.id=h.scorecard_id
+        LEFT JOIN score_queries q ON q.hole_result_id=h.id AND q.status IN ('open','escalated')
+        WHERE h.round_id=$1
+        """,
+        param
+      ).rows
+      |> Enum.flat_map(fn [id, entry, hole, query] ->
+        label = {names[entry], holes[hole]}
+        [{id, label}, {query, label}]
+      end)
+      |> Map.new()
+
+    ids = for {:side_not_terminal, id} <- blockers, do: id
+
+    results =
+      Repo.all(from r in CompetitionSideResult, where: r.competition_side_id in ^ids)
+      |> Map.new(&{&1.competition_side_id, &1})
+
+    Enum.map(blockers, fn
+      {:missing_hole_result, entry, hole} ->
+        {:missing_hole_result, {names[entry], holes[hole]}, nil}
+
+      {:verification_required, id, _} ->
+        {:verification_required, evidence[id], nil}
+
+      {:open_score_query, id} ->
+        {:open_score_query, evidence[id], nil}
+
+      {kind, id} ->
+        {kind, Map.get(sides, id, []) |> Enum.join(" / "),
+         if(kind == :side_not_terminal, do: results[id])}
+
+      kind ->
+        {kind, nil, nil}
     end)
   end
 
