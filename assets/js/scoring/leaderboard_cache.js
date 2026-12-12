@@ -75,6 +75,10 @@ export default {
       window.location.reload()
     }
     window.addEventListener("offline", this.markStale, options)
+    // A short outage can leave the socket open. Only a new render clears stale.
+    window.addEventListener("online", () => {
+      this.pushEvent("refresh").catch(this.markStale)
+    }, options)
     window.addEventListener("pagehide", purge, options)
     document.addEventListener("visibilitychange", check, options)
     this.freshTimer = setTimeout(this.markStale, freshFor)

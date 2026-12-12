@@ -22,11 +22,19 @@ test("staff standings survive disconnect only until expiry and need a new read",
   await expect(status).toContainText("Not current. Last updated")
   expect(await snapshot.innerText()).toEqual(rows)
   await context.setOffline(false)
-  // Connectivity alone is not evidence of a successful server read.
+  // A brief network interruption may leave the original socket connected.
+  await expect(snapshot).not.toHaveAttribute("data-snapshot-at", stamp)
+  await expect(status).toHaveText(/^Updated /)
+
+  const refreshed = await snapshot.getAttribute("data-snapshot-at")
+  await context.setOffline(true)
   await expect(status).toContainText("Not current")
   await page.evaluate(() => window.liveSocket.disconnect())
+  await context.setOffline(false)
+  // Connectivity alone is not evidence of a successful server read.
+  await expect(status).toContainText("Not current")
   await page.evaluate(() => window.liveSocket.connect())
-  await expect(snapshot).not.toHaveAttribute("data-snapshot-at", stamp)
+  await expect(snapshot).not.toHaveAttribute("data-snapshot-at", refreshed)
   await expect(status).toHaveText(/^Updated /)
   await page.clock.fastForward(61000)
   await expect(status).toContainText("Not current")
