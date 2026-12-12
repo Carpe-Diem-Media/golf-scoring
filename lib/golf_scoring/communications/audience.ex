@@ -1,21 +1,34 @@
 defmodule GolfScoring.Communications.Audience do
   @moduledoc false
   import Ecto.Query
+  alias GolfScoring.Accounts.{EventStaffAssignment, StaffUser}
   alias GolfScoring.Competition.{CompetitionSideMembership, RoundEntry}
   alias GolfScoring.Repo
 
   def valid?(%{audience: :playing_group, audience_id: nil, round_id: round}),
     do: not is_nil(round)
 
-  # Event-wide progress and organiser role selection need explicit audience policy.
-  def valid?(%{audience: :all_event_players, audience_id: nil, trigger: trigger}),
-    do: trigger in [:manual, :scheduled_time]
+  def valid?(%{audience: type, audience_id: nil}) when type in [:all_event_players, :organisers],
+    do: true
 
   def valid?(%{audience: type, audience_id: id} = message)
       when type in [:specific_player, :playing_group, :side] and not is_nil(id),
       do: resolve(message, nil) != []
 
   def valid?(_), do: false
+
+  def resolve(%{audience: :organisers, event_id: event_id}, _group) do
+    from(a in EventStaffAssignment,
+      join: s in StaffUser,
+      on: s.id == a.staff_user_id,
+      where: a.event_id == ^event_id and a.status == :active and s.status == :active,
+      where: a.role in [:event_admin, :competition_manager],
+      distinct: true,
+      select: s.id
+    )
+    |> Repo.all()
+    |> Enum.map(&"staff:#{&1}")
+  end
 
   def resolve(message, group) do
     entries =

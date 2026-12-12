@@ -196,8 +196,7 @@ defmodule GolfScoring.Communications.MessageDispatchTest do
           %{body: "<b>Lunch</b>"},
           %{trigger: :physical_hole_reached},
           %{channels: [:sms]},
-          %{audience: :organisers},
-          %{trigger: :holes_completed, milestone: 1, round_id: f.round.id},
+          %{audience: :organisers, audience_id: f.admin.id},
           %{audience: :specific_player, audience_id: Ecto.UUID.generate()},
           %{trigger: :holes_remaining, milestone: 18, round_id: f.round.id}
         ] do
@@ -222,6 +221,44 @@ defmodule GolfScoring.Communications.MessageDispatchTest do
 
     StandingsFixtures.role!(f, "competition_manager", "revoked")
     assert {:error, :forbidden} = Communications.create_event_message(f.admin, f.event.id, attrs)
+  end
+
+  test "organiser notices use current active event admins and competition managers only", %{f: f} do
+    other = PaperRecoveryFixtures.setup_submit_fixture!(2)
+    message = arm!(f, :manual, %{audience: :organisers})
+
+    send_notice = fn ->
+      assert {:ok, dispatch} =
+               Communications.trigger_manual_dispatch(f.admin, message, Ecto.UUID.generate())
+
+      dispatch |> deliveries() |> Enum.map(& &1.recipient_identity) |> Enum.sort()
+    end
+
+    admin = "staff:#{f.admin.id}"
+    assert send_notice.() == [admin]
+
+    for staff <- [other.admin, f.admin] do
+      assert {:ok, _} =
+               GolfScoring.Accounts.assign_event_staff_role(
+                 %{event_id: f.event.id, staff_user_id: staff.id, role: :competition_manager},
+                 actor: f.admin
+               )
+    end
+
+    assert send_notice.() == Enum.sort([admin, "staff:#{other.admin.id}"])
+
+    for {role, status} <- [{"scoring_support", "active"}, {"competition_manager", "revoked"}] do
+      StandingsFixtures.role!(%{f | admin: other.admin}, role, status)
+      assert send_notice.() == [admin]
+    end
+
+    StandingsFixtures.role!(%{f | admin: other.admin}, "competition_manager", "active")
+
+    Repo.query!("UPDATE staff_users SET status='suspended' WHERE id=$1::uuid", [
+      Ecto.UUID.dump!(other.admin.id)
+    ])
+
+    assert send_notice.() == [admin]
   end
 
   test "an authorised sender cannot substitute another event or its players", %{f: f} do
@@ -288,7 +325,7 @@ defmodule GolfScoring.Communications.MessageDispatchTest do
 
   @tag :connections
   test "two transactions replay a manual request and groups fire independently", %{f: f} do
-    message = arm!(f, :holes_completed, %{milestone: 1})
+    message = arm!(f, :holes_completed, %{milestone: 1, audience: :all_event_players})
 
     cleanup_after_test(message)
     parent = self()
@@ -346,8 +383,15 @@ defmodule GolfScoring.Communications.MessageDispatchTest do
 
     assert length(identities(message)) == 2
 
-    for group <- [f.group, f.group_b] do
-      assert "holes_completed:#{group.id}:1" in identities(message)
+    for {group, entries} <- [{f.group, f.entries}, {f.group_b, f.entries_b}] do
+      dispatch =
+        Repo.get_by!(MessageDispatch,
+          event_message_id: message.id,
+          trigger_identity: "holes_completed:#{group.id}:1"
+        )
+
+      assert Enum.sort(Enum.map(deliveries(dispatch), & &1.recipient_identity)) ==
+               Enum.sort(Enum.map(entries, &"player:#{&1.player_id}"))
     end
   end
 
