@@ -4,6 +4,7 @@ defmodule GolfScoring.Communications.Dispatch do
   alias GolfScoring.Accounts.Checks.ActiveEventRole
   alias GolfScoring.Accounts.{EventAuthorityLock, StaffUser}
   alias GolfScoring.Audit
+  alias GolfScoring.Audit.AuditEvent
 
   alias GolfScoring.Communications.{
     Audience,
@@ -116,6 +117,10 @@ defmodule GolfScoring.Communications.Dispatch do
           Repo.one(from m in EventMessage, where: m.id == ^id, lock: "FOR UPDATE") |> scheduled()
       end
     end)
+    |> case do
+      {:ok, :empty_audience} -> {:error, :empty_audience}
+      result -> result
+    end
   end
 
   defp scheduled(%{state: :scheduled, scheduled_at: at} = message) do
@@ -221,9 +226,35 @@ defmodule GolfScoring.Communications.Dispatch do
 
     case recipients do
       [] when not is_nil(group) -> nil
+      [] when message.trigger == :scheduled_time -> record_empty_audience(message)
       [] -> Repo.rollback(:empty_audience)
       recipients -> insert_dispatch(message, identity, recipients, actor_id)
     end
+  end
+
+  # The schedule lock serializes attempts. Keep the first blocked attempt without
+  # consuming the trigger identity or writing an audit row on every sweep.
+  defp record_empty_audience(message) do
+    unless Repo.exists?(
+             from a in AuditEvent,
+               where:
+                 a.target_type == "EventMessage" and a.target_id == ^message.id and
+                   a.action == "scheduled_audience_empty"
+           ) do
+      Audit.record_system_event(
+        %{
+          action: "scheduled_audience_empty",
+          target_type: "EventMessage",
+          target_id: message.id,
+          context: %{event_id: message.event_id}
+        },
+        authorize?: false,
+        return_notifications?: true
+      )
+      |> unwrap()
+    end
+
+    :empty_audience
   end
 
   defp insert_dispatch(message, identity, recipients, actor_id) do
