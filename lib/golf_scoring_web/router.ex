@@ -105,6 +105,10 @@ defmodule GolfScoringWeb.Router do
            GolfScoringWeb.Admin.ScoreQueriesLive,
            :index
 
+      live "/events/:event_id/rounds/:round_id/prizegiving",
+           GolfScoringWeb.Admin.SideCompetitionsLive,
+           :index
+
       live "/events/:event_id/rounds/:round_id/finalization",
            GolfScoringWeb.Admin.FinalizationLive,
            :index

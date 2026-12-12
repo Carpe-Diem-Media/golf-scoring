@@ -236,9 +236,26 @@ defmodule GolfScoring.SideCompetitions.SideCompetitionTest do
       record_side_competition_result(f.admin, c, %{winner_id: first.id, distance_mm: 300})
 
     assert {:error, :ineligible_entry} =
-             correct_side_competition_result(f.admin, c, %{winner_id: Ecto.UUID.generate()})
+             correct_side_competition_result(f.admin, c, %{
+               expected_updated_at: draft.updated_at,
+               winner_id: Ecto.UUID.generate()
+             })
 
-    assert {:ok, corrected} = correct_side_competition_result(f.admin, c, %{winner_id: second.id})
+    assert {:ok, corrected} =
+             correct_side_competition_result(f.admin, c, %{
+               expected_updated_at: draft.updated_at,
+               winner_id: second.id
+             })
+
+    assert {:error, :stale_result} =
+             correct_side_competition_result(f.admin, c, %{
+               expected_updated_at: draft.updated_at,
+               winner_id: first.id
+             })
+
+    assert {:error, :stale_result} =
+             correct_side_competition_result(f.admin, c, %{winner_id: first.id})
+
     assert corrected.id == draft.id
     assert corrected.winner_id == second.id
     assert is_nil(corrected.distance_mm)
@@ -251,7 +268,10 @@ defmodule GolfScoring.SideCompetitions.SideCompetitionTest do
     assert verified.winner_id == second.id
 
     assert {:error, :invalid_transition} =
-             correct_side_competition_result(f.admin, c, %{winner_id: first.id})
+             correct_side_competition_result(f.admin, c, %{
+               expected_updated_at: draft.updated_at,
+               winner_id: first.id
+             })
   end
 
   test "a route edit can replace a target after pre-play cancellation", %{f: f} do
