@@ -3,8 +3,18 @@ defmodule GolfScoring.Communications.MessageMonitor do
   import Ecto.Query
   alias GolfScoring.Accounts.Checks.ActiveEventRole
   alias GolfScoring.Accounts.StaffUser
+  alias GolfScoring.Audit.AuditEvent
   alias GolfScoring.Communications.{EventMessage, MessageDelivery, MessageDispatch}
-  alias GolfScoring.Competition.{CompetitionSideMembership, Player, Round, RoundEntry, RoundHole}
+
+  alias GolfScoring.Competition.{
+    CompetitionSideMembership,
+    Event,
+    Player,
+    Round,
+    RoundEntry,
+    RoundHole
+  }
+
   alias GolfScoring.Repo
 
   def load(%StaffUser{id: staff}, event, selected) do
@@ -37,6 +47,7 @@ defmodule GolfScoring.Communications.MessageMonitor do
           round: round,
           messages: messages,
           history: history(event),
+          blocked: blocked_schedules(event),
           notices: notices(event, staff),
           targets: targets(round),
           holes: holes(round)
@@ -45,6 +56,22 @@ defmodule GolfScoring.Communications.MessageMonitor do
     else
       _ -> nil
     end
+  end
+
+  defp blocked_schedules(event) do
+    Repo.all(
+      from a in AuditEvent,
+        join: m in EventMessage,
+        on: a.target_id == m.id,
+        join: e in Event,
+        on: e.id == m.event_id,
+        where:
+          m.event_id == ^event and m.state == :scheduled and
+            e.state not in [:archived, :cancelled],
+        where: a.target_type == "EventMessage" and a.action == "scheduled_audience_empty",
+        select: {m.id, a.occurred_at}
+    )
+    |> Map.new()
   end
 
   defp notices(event, staff) do

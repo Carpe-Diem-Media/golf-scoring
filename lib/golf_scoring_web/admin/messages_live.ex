@@ -362,7 +362,16 @@ defmodule GolfScoringWeb.Admin.MessagesLive do
                 <button class={control()} phx-disable-with="Sending…">Confirm send</button>
                 <button type="button" phx-click="dismiss" class={control()}>Go back</button>
               </form>
-              <p :if={!Map.has_key?(@data.history, m.id)}>No dispatches yet.</p>
+              <div :if={!Map.has_key?(@data.history, m.id)}>
+                <%= if blocked_at = @data.blocked[m.id] do %>
+                  <p class="font-semibold">No eligible recipients at {stamp(blocked_at)}.</p>
+                  <p>
+                    The worker checks every 15 seconds and may send later. Cancel the message to stop retries.
+                  </p>
+                <% else %>
+                  <p>No dispatches yet.</p>
+                <% end %>
+              </div>
               <details
                 :for={row <- Map.get(@data.history, m.id, [])}
                 id={"dispatch-#{row.dispatch.id}"}

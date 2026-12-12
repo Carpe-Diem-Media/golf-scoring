@@ -160,6 +160,62 @@ defmodule GolfScoringWeb.Admin.MessagesLiveTest do
     assert [%{trigger_identity: "scheduled_time:" <> _}] = history(f)
   end
 
+  test "an empty scheduled audience is visible across visits until a retry succeeds", %{
+    conn: conn,
+    f: f
+  } do
+    entry = hd(f.entries)
+
+    {:ok, draft} =
+      Communications.create_event_message(f.admin, f.event.id, %{
+        trigger: :scheduled_time,
+        audience: :specific_player,
+        audience_id: entry.player_id,
+        channels: [:in_app],
+        body: "Check in at the clubhouse"
+      })
+
+    {:ok, _} =
+      Communications.schedule_event_message(
+        f.admin,
+        draft,
+        DateTime.add(DateTime.utc_now(), 3600)
+      )
+
+    Repo.update_all(from(m in EventMessage, where: m.id == ^draft.id),
+      set: [scheduled_at: DateTime.add(DateTime.utc_now(), -1)]
+    )
+
+    change_status = fn status ->
+      Repo.query!("UPDATE round_entries SET registration_status=$1 WHERE id=$2", [
+        status,
+        Staff.uuid(entry.id)
+      ])
+    end
+
+    change_status.("no_show")
+
+    assert {:error, :empty_audience} in ReconcileDeliveries.dispatch_due()
+    assert {:error, :empty_audience} = Communications.trigger_scheduled_dispatch(draft.id)
+
+    assert history(f) == []
+    {:ok, view, _} = live(conn, path(f))
+    assert has_element?(view, "#message-#{draft.id}", "No eligible recipients")
+    assert has_element?(view, "#message-#{draft.id}", "15 seconds")
+
+    assert [[1]] =
+             Repo.query!(
+               "SELECT count(*) FROM audit_events WHERE target_id=$1 AND action='scheduled_audience_empty'",
+               [Staff.uuid(draft.id)]
+             ).rows
+
+    change_status.("checked_in")
+    ReconcileDeliveries.dispatch_due()
+    click(view, "refresh")
+    refute has_element?(view, "#message-#{draft.id}", "No eligible recipients")
+    assert [_] = history(f)
+  end
+
   test "delivery attempts and next retry are visible without exposing recipient identifiers", %{
     conn: conn,
     f: f
