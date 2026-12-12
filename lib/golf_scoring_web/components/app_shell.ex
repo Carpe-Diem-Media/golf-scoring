@@ -416,6 +416,12 @@ defmodule GolfScoringWeb.AppShell do
         current_path
       ),
       nav_item(
+        "staff-nav-finalization",
+        "Round finalization",
+        ~p"/admin/events/#{event_id}/rounds/#{round_id}/finalization",
+        current_path
+      ),
+      nav_item(
         "staff-nav-groups",
         "Groups",
         ~p"/admin/events/#{event_id}/rounds/#{round_id}/groups",
