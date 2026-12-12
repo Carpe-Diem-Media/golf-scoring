@@ -41,7 +41,8 @@ defmodule GolfScoring.Communications.Workers.DeliverMessage do
       where: d.channel in ^channels and d.state in [:pending, :sent],
       where: is_nil(d.next_attempt_at) or d.next_attempt_at <= ^DateTime.utc_now(),
       where: p.state in [:pending, :dispatching, :partially_completed],
-      where: m.state != :cancelled and e.state not in [:cancelled, :archived]
+      where:
+        d.state == :sent or (m.state != :cancelled and e.state not in [:cancelled, :archived])
   end
 
   defp claim(id, adapters) do

@@ -47,6 +47,22 @@ defmodule GolfScoring.Communications.Workers.ReconcileDeliveriesTest do
     assert Repo.get!(MessageDispatch, p.id).state == :completed
   end
 
+  test "cancelling after provider acceptance permits status checks but never another send", %{
+    f: f,
+    message: message,
+    delivery: d,
+    dispatch: p
+  } do
+    assert {:ok, :sent} = DeliverMessage.run(d.id, @adapters)
+    assert_received {:sending, key}
+    assert {:ok, _} = GolfScoring.Communications.cancel_event_message(f.admin, message)
+    make_due(d)
+    assert [{:ok, :delivered}] = ReconcileDeliveries.run(@adapters, p.id)
+    assert_received {:checking, ^key}
+    refute_received {:sending, _}
+    assert Repo.get!(MessageDispatch, p.id).state == :completed
+  end
+
   test "a stalled worker loses its lease and cannot overwrite a newer result", %{
     delivery: d,
     dispatch: p
