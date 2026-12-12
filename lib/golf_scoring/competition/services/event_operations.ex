@@ -6,7 +6,7 @@ defmodule GolfScoring.Competition.Services.EventOperations do
   alias GolfScoring.Competition.Services.OpenRound
   alias GolfScoring.GolfCatalog.Course
   alias GolfScoring.Repo
-  alias GolfScoring.Scoring.Services.FinalizationReadiness
+  alias GolfScoring.Scoring.Services.{FinalizationReadiness, GroupSupport}
   alias GolfScoring.SideCompetitions.Board
 
   def load(%StaffUser{id: id} = actor, requested) do
@@ -21,9 +21,14 @@ defmodule GolfScoring.Competition.Services.EventOperations do
             u.id == ^id and u.status == :active and a.status == :active and
               a.role in [:event_admin, :competition_manager] and
               e.state not in [:cancelled, :archived],
-          distinct: true,
+          group_by: e.id,
           order_by: [desc: e.inserted_at, asc: e.id],
-          select: %{id: e.id, state: e.state, created: e.inserted_at}
+          select: %{
+            id: e.id,
+            state: e.state,
+            created: e.inserted_at,
+            admin?: fragment("bool_or(? = 'event_admin')", a.role)
+          }
       )
 
     selected =
@@ -69,6 +74,8 @@ defmodule GolfScoring.Competition.Services.EventOperations do
 
       counts = %{
         registration: registration,
+        attention:
+          Enum.count(GroupSupport.load(actor, event, id, nil), &(&1.state == :attention_required)),
         opening: OpenRound.opening_counts(round),
         missing: Enum.count(blockers, &match?({:missing_hole_result, _, _}, &1)),
         verification: Enum.count(blockers, &match?({:verification_required, _, _}, &1)),

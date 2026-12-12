@@ -36,9 +36,13 @@ defmodule GolfScoringWeb.Admin.Components do
         </div>
       </nav>
       <div :if={@data.selected} class="space-y-6">
-        <p :if={@data.rounds == []}>No rounds yet. Start with course setup.</p>
+        <p :if={@data.rounds == []}>No rounds have been added to this event.</p>
         <div class="flex flex-wrap gap-x-6">
-          <.link navigate={~p"/admin/events/#{@data.selected.id}/course-setup"} class={link_style()}>Course setup</.link>
+          <.link
+            :if={@data.selected.admin?}
+            navigate={~p"/admin/events/#{@data.selected.id}/course-setup"}
+            class={link_style()}
+          >Course setup</.link>
           <.link navigate={~p"/admin/events/#{@data.selected.id}/messages"} class={link_style()}>Messages</.link>
         </div>
         <.round_summary
@@ -84,6 +88,9 @@ defmodule GolfScoringWeb.Admin.Components do
           label="Scoring support"
           path={~p"/admin/events/#{@event}/rounds/#{@row.id}/group-support"}
         >
+          <p :if={counts.attention > 0} class="font-semibold">
+            Groups needing attention ({counts.attention})
+          </p>
           <%= if counts.standings_unavailable do %>
             Score counts unavailable. Check round setup and standings.
           <% else %>

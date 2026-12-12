@@ -34,7 +34,12 @@ defmodule GolfScoringWeb.Admin.DashboardLive do
 
   defp load(socket, requested) do
     data = EventOperations.load(socket.assigns.current_staff_user, requested)
-    assign(socket, data: data, requested: requested, event_id: data.selected && data.selected.id)
+
+    assign(socket,
+      data: data,
+      requested: requested,
+      event_id: if(data.selected && data.selected.admin?, do: data.selected.id)
+    )
   end
 
   @impl true

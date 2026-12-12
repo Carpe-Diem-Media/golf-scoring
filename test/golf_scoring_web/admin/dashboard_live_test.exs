@@ -11,6 +11,7 @@ defmodule GolfScoringWeb.Admin.DashboardLiveTest do
     conn = authenticate(conn, f.admin.email)
     {:ok, view, html} = live(conn, "/admin")
     assert has_element?(view, "#operations-#{f.round.id}", "72 missing scores")
+    assert has_element?(view, "#event-operations a[href$='/course-setup']")
     refute html =~ f.rule.id
     refute html =~ hd(f.entries).player_id
     assert has_element?(view, "#operations-#{f.round.id}", "Waiting for official results")
@@ -34,9 +35,36 @@ defmodule GolfScoringWeb.Admin.DashboardLiveTest do
                reason: "Check signed card"
              })
 
+    Repo.query!("UPDATE playing_groups SET state = 'attention_required' WHERE id = $1", [
+      uuid(f.group.id)
+    ])
+
     view |> element("#refresh-operations") |> render_click()
     assert has_element?(view, "#operations-#{f.round.id}", "70 missing scores")
     assert has_element?(view, "#operations-#{f.round.id}", "1 unresolved")
+    assert has_element?(view, "#operations-#{f.round.id}", "Groups needing attention (1)")
+
+    Repo.query!("UPDATE playing_groups SET state = 'playing' WHERE id = $1", [uuid(f.group.id)])
+    view |> element("#refresh-operations") |> render_click()
+    refute has_element?(view, "#operations-#{f.round.id}", "Groups needing attention")
+    assert has_element?(view, "#operations-#{f.round.id}", "1 unresolved")
+  end
+
+  test "a manager with no rounds sees only the available event actions", %{conn: conn} do
+    f = sandbox_fixture!(:standard)
+    event = Fixtures.create_event!()
+
+    Repo.query!(
+      "INSERT INTO event_staff_assignments (event_id, staff_user_id, role, status) VALUES ($1, $2, 'competition_manager', 'active')",
+      [uuid(event.id), uuid(f.admin.id)]
+    )
+
+    conn = authenticate(conn, f.admin.email)
+    {:ok, view, _} = live(conn, "/admin?event_id=#{event.id}")
+    assert has_element?(view, "#event-operations", "No rounds have been added")
+    assert has_element?(view, "a[href='/admin/events/#{event.id}/messages']")
+    refute has_element?(view, "a[href$='/course-setup']")
+    refute has_element?(view, "#operations-#{f.round.id}")
   end
 
   test "only current managers can select and refresh an event", %{conn: conn} do
@@ -48,6 +76,9 @@ defmodule GolfScoringWeb.Admin.DashboardLiveTest do
     refute has_element?(view, "#operations-#{f.round.id}")
     view |> element("#event-operations a[href$='#{f.event.id}']") |> render_click()
     assert has_element?(view, "#operations-#{f.round.id}")
+
+    refute has_element?(view, "a[href$='/course-setup']")
+    assert has_element?(view, "#event-operations a[href$='/messages']")
 
     for {role, status} <- [
           {"competition_manager", "revoked"},
