@@ -20,6 +20,14 @@ defmodule GolfScoring.Accounts.StaffLifecycleGuard do
     |> Ash.Changeset.after_action(fn changeset, target ->
       write_audit(changeset, target, operation)
     end)
+    |> Ash.Changeset.after_transaction(fn
+      _, {:ok, %{id: id, status: status}} = result when status in [:suspended, :disabled] ->
+        Phoenix.PubSub.broadcast(GolfScoring.PubSub, "staff_access:#{id}", :staff_access_changed)
+        result
+
+      _, result ->
+        result
+    end)
   end
 
   defp lock_and_apply_transition(changeset, actor, operation) do

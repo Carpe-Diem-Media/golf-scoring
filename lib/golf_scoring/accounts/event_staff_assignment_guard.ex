@@ -29,6 +29,14 @@ defmodule GolfScoring.Accounts.EventStaffAssignmentGuard do
     |> Ash.Changeset.after_action(fn changeset, assignment ->
       write_audit(changeset, assignment, operation)
     end)
+    |> Ash.Changeset.after_transaction(fn
+      _, {:ok, %{status: :revoked, staff_user_id: id}} = result ->
+        Phoenix.PubSub.broadcast(GolfScoring.PubSub, "staff_access:#{id}", :staff_access_changed)
+        result
+
+      _, result ->
+        result
+    end)
   end
 
   defp lock_and_validate(changeset, actor_id, operation) when operation in [:assign, :recover] do

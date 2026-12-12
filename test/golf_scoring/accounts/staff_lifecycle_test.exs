@@ -220,7 +220,9 @@ defmodule GolfScoring.Accounts.StaffLifecycleTest do
     actor = create_system_admin!()
     target = create_staff_user!()
 
+    Phoenix.PubSub.subscribe(GolfScoring.PubSub, "staff_access:#{target.id}")
     assert {:ok, suspended} = Accounts.suspend_staff_user(target, actor: actor)
+    assert_received :staff_access_changed
     assert suspended.status == :suspended
     refute suspended.system_admin
     assert %Ash.NotLoaded{field: :hashed_password} = suspended.hashed_password

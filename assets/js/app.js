@@ -23,6 +23,7 @@ import "phoenix_html"
 import {Socket} from "phoenix"
 import {LiveSocket} from "phoenix_live_view"
 import {hooks as colocatedHooks} from "phoenix-colocated/golf_scoring"
+import LeaderboardCache, {invalidateStandings} from "./scoring/leaderboard_cache"
 import ScoringQueue from "./hooks/scoring_queue"
 import topbar from "../vendor/topbar.cjs"
 
@@ -30,7 +31,7 @@ const csrfToken = document.querySelector("meta[name='csrf-token']").getAttribute
 const liveSocket = new LiveSocket("/live", Socket, {
   longPollFallbackMs: 2500,
   params: {_csrf_token: csrfToken},
-  hooks: {...colocatedHooks, ScoringQueue},
+  hooks: {...colocatedHooks, ScoringQueue, LeaderboardCache},
 })
 
 // Show progress bar on live navigation and form submits
@@ -82,3 +83,12 @@ if (process.env.NODE_ENV === "development") {
   })
 }
 
+// Notify other tabs after navigation commits the new session cookie.
+document.addEventListener("click", event => {
+  if (event.target.closest("#staff-sign-out")) {
+    window.addEventListener("pagehide", invalidateStandings, {once: true})
+  }
+}, true)
+if (location.pathname === "/admin/sign-in") {
+  window.addEventListener("pagehide", invalidateStandings, {once: true})
+}
