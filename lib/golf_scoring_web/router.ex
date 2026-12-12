@@ -126,6 +126,14 @@ defmodule GolfScoringWeb.Router do
            GolfScoringWeb.Admin.StandardStandingsLive,
            :index
 
+      live "/events/:event_id/rounds/:round_id/group-support",
+           GolfScoringWeb.Admin.GroupSupportLive,
+           :index
+
+      live "/events/:event_id/rounds/:round_id/groups/:group_id/support",
+           GolfScoringWeb.Admin.GroupSupportLive,
+           :show
+
       live "/events/:event_id/rounds/:round_id/groups",
            GolfScoringWeb.Admin.GroupAssignmentLive,
            :index

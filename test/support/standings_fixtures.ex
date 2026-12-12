@@ -121,6 +121,8 @@ defmodule GolfScoringWeb.StandingsFixtures do
     f |> Map.merge(%{rule: rule, mystery: mystery}) |> add_standard_track!()
   end
 
+  defp fixture!(:group_support), do: Fixtures.setup_submit_fixture!(3)
+
   defp fixture!(:standard) do
     f = Fixtures.setup_submit_fixture!(2)
     Fixtures.set_round_state!(f.round, :draft)

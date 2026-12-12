@@ -443,6 +443,12 @@ defmodule GolfScoringWeb.AppShell do
         current_path
       ),
       nav_item(
+        "staff-nav-group-support",
+        "Group support",
+        ~p"/admin/events/#{event_id}/rounds/#{round_id}/group-support",
+        current_path
+      ),
+      nav_item(
         "staff-nav-score-queries",
         "Score queries",
         ~p"/admin/events/#{event_id}/rounds/#{round_id}/score-queries",
