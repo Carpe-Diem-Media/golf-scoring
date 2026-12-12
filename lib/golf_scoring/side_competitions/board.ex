@@ -9,10 +9,12 @@ defmodule GolfScoring.SideCompetitions.Board do
   alias GolfScoring.Competition.{
     CompetitionCategory,
     Player,
+    PlayingGroup,
     Round,
     RoundEntry,
     RoundEntryCategoryMembership,
-    RoundHole
+    RoundHole,
+    StartingPositionLabel
   }
 
   alias GolfScoring.SideCompetitions.{SideCompetition, SideCompetitionResult, TargetHole}
@@ -99,16 +101,6 @@ defmodule GolfScoring.SideCompetitions.Board do
             select: {c.name, c.id}
         )
 
-      players =
-        Repo.all(
-          from e in RoundEntry,
-            join: p in Player,
-            on: p.id == e.player_id,
-            where: e.round_id == ^round.id,
-            order_by: [p.surname, p.first_name],
-            select: {fragment("? || ' ' || ?", p.first_name, p.surname), e.id}
-        )
-
       %{
         ready?: official and pending == [],
         official?: official,
@@ -118,12 +110,44 @@ defmodule GolfScoring.SideCompetitions.Board do
         boards: boards,
         holes: holes,
         categories: categories,
-        players: players,
+        players: player_options(round.id),
         targets: targets,
         results: results
       }
     end)
   end
+
+  defp player_options(round_id) do
+    entries =
+      Repo.all(
+        from e in RoundEntry,
+          join: p in Player,
+          on: p.id == e.player_id,
+          left_join: g in PlayingGroup,
+          on: g.id == e.playing_group_id,
+          left_join: h in RoundHole,
+          on: h.id == g.starting_round_hole_id,
+          where: e.round_id == ^round_id,
+          order_by: [p.surname, p.first_name, e.id],
+          select:
+            {fragment("? || ' ' || ?", p.first_name, p.surname), e.id, h.display_hole_number,
+             g.starting_position}
+      )
+
+    counts = Enum.frequencies_by(entries, &elem(&1, 0))
+
+    Enum.map(entries, fn {name, id, hole, position} ->
+      if counts[name] > 1 do
+        {"#{name} (#{start_label(hole, position)}, #{String.slice(id, -8, 8)})", id}
+      else
+        {name, id}
+      end
+    end)
+  end
+
+  defp start_label(nil, _), do: "Unassigned"
+  defp start_label(_, nil), do: "Unassigned"
+  defp start_label(hole, position), do: StartingPositionLabel.format(hole, position)
 
   defp official_results?(%Round{state: :finalized} = round) do
     # A finalized round cannot be finalized again. All other checks still apply.
@@ -221,6 +245,8 @@ defmodule GolfScoring.SideCompetitions.Board do
 
   defp result_change(:correct, c, %{state: :draft} = result, _, attrs) do
     validate_keys!(attrs)
+    {expected, attrs} = Map.pop(attrs, :expected_updated_at)
+    if expected != result.updated_at, do: Repo.rollback(:stale_result)
     eligible!(c, attrs)
     params = Map.merge(%{runner_up_id: nil, distance_mm: nil, notes: nil}, attrs)
     update(result, :correct, params)

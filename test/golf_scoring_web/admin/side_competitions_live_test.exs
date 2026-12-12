@@ -28,6 +28,14 @@ defmodule GolfScoringWeb.Admin.SideCompetitionsLiveTest do
     conn: conn,
     f: f
   } do
+    [winner, runner] = [hd(f.entries), hd(f.entries_b)]
+
+    for entry <- [winner, runner] do
+      Repo.query!("UPDATE players SET first_name='Alex', surname='Smith' WHERE id=$1", [
+        uuid(entry.player_id)
+      ])
+    end
+
     {:ok, view, _} = live(conn, path(f))
     assert has_element?(view, "#prizes", "No side challenges")
 
@@ -55,9 +63,17 @@ defmodule GolfScoringWeb.Admin.SideCompetitionsLiveTest do
     assert has_element?(view, "#readiness", "on hold")
     before_scores = scores(f)
 
+    for {entry, group} <- [{winner, "1A"}, {runner, "1B"}] do
+      assert has_element?(
+               view,
+               "select[id^=winner-] option[value='#{entry.id}']",
+               "Alex Smith (#{group}, #{String.slice(entry.id, -8, 8)})"
+             )
+    end
+
     view
     |> form("form[id^=result-]",
-      result: %{winner: hd(f.entries).id, distance: "250", notes: "Marker checked"}
+      result: %{winner: winner.id, runner: runner.id, distance: "250", notes: "Marker checked"}
     )
     |> render_submit()
 
@@ -70,6 +86,19 @@ defmodule GolfScoringWeb.Admin.SideCompetitionsLiveTest do
     click(view, "finalize")
     assert has_element?(view, "#readiness", "Ready for prizegiving")
     assert has_element?(view, "article", "Finalized result")
+
+    assert has_element?(
+             view,
+             "article",
+             "Winner · Alex Smith (1A, #{String.slice(winner.id, -8, 8)})"
+           )
+
+    assert has_element?(
+             view,
+             "article",
+             "Runner-up · Alex Smith (1B, #{String.slice(runner.id, -8, 8)})"
+           )
+
     assert scores(f) == before_scores
     assert {:ok, _} = Competition.reopen_round(final, "Recheck the card", actor: f.admin)
     assert has_element?(view, "#readiness", "on hold")
@@ -138,11 +167,19 @@ defmodule GolfScoringWeb.Admin.SideCompetitionsLiveTest do
 
     render_click(view, "refresh", %{})
 
+    {:ok, editor, _} = live(conn, path(f))
+
     assert {:ok, _} =
              SideCompetitions.correct_side_competition_result(f.admin, c, %{
                winner_id: List.last(f.entries).id,
+               expected_updated_at: original.updated_at,
                notes: "Updated board"
              })
+
+    editor |> form("form[id^=result-]", result: %{notes: "From the old form"}) |> render_submit()
+    assert has_element?(editor, "#prizes", "The draft changed")
+    assert has_element?(editor, "article", "Updated board")
+    refute has_element?(editor, "article", "From the old form")
 
     click(view, "verify")
     assert has_element?(view, "#prizes", "The draft changed")

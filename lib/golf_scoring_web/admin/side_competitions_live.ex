@@ -93,9 +93,20 @@ defmodule GolfScoringWeb.Admin.SideCompetitionsLive do
       notes: form["notes"]
     }
 
-    if result,
-      do: Prizes.correct_side_competition_result(actor, board, attrs),
-      else: Prizes.record_side_competition_result(actor, board, attrs)
+    cond do
+      is_nil(result) ->
+        Prizes.record_side_competition_result(actor, board, attrs)
+
+      form["version"] != DateTime.to_iso8601(result.updated_at) ->
+        {:error, :stale_result}
+
+      true ->
+        Prizes.correct_side_competition_result(
+          actor,
+          board,
+          Map.put(attrs, :expected_updated_at, result.updated_at)
+        )
+    end
   end
 
   defp change(_, _, _, _, _), do: {:error, :invalid}
@@ -405,11 +416,17 @@ defmodule GolfScoringWeb.Admin.SideCompetitionsLive do
         </summary>
         <.form
           for={to_form(%{}, as: :result)}
-          id={"result-#{@board.id}"}
+          id={"result-#{@board.id}-#{if @result, do: DateTime.to_unix(@result.updated_at, :microsecond), else: "new"}"}
           phx-submit="save"
           class="max-w-xl space-y-3"
         >
           <input type="hidden" name="board_id" value={@board.id} />
+          <input
+            :if={@result}
+            type="hidden"
+            name="result[version]"
+            value={DateTime.to_iso8601(@result.updated_at)}
+          />
           <.input
             type="select"
             id={"winner-#{@board.id}"}

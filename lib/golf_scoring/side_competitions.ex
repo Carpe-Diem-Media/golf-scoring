@@ -22,7 +22,7 @@ defmodule GolfScoring.SideCompetitions do
   def record_side_competition_result(actor, challenge, attrs),
     do: Board.change(actor, challenge, :record, attrs)
 
-  @doc "Replaces the complete draft transcription. Omitted optional fields are cleared."
+  @doc "Replaces a draft matching :expected_updated_at. Omitted optional fields are cleared."
   def correct_side_competition_result(actor, challenge, attrs),
     do: Board.change(actor, challenge, :correct, attrs)
 
