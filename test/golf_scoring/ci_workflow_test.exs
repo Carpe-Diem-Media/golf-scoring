@@ -22,6 +22,7 @@ defmodule GolfScoring.CIWorkflowTest do
     "npx playwright install --with-deps chromium",
     "mix assets.setup",
     "mix assets.build",
+    "mix ash.setup --quiet",
     "mix test --cover",
     "mix dialyzer --plt",
     "mix dialyzer --format github --format dialyxir",
@@ -155,6 +156,7 @@ defmodule GolfScoring.CIWorkflowTest do
     assert test_job =~ "run: npx playwright install --with-deps chromium"
     assert test_job =~ "run: mix assets.setup"
     assert test_job =~ "mix assets.build"
+    assert test_job =~ "run: mix ash.setup --quiet"
     assert test_job =~ "run: mix test --cover"
   end
 end
