@@ -4,6 +4,7 @@ defmodule GolfScoring.Competition.Services.OpenRound do
   require Ash.Query
   alias GolfScoring.Accounts.Checks.ActiveEventRole
   alias GolfScoring.Accounts.EventAuthorityLock
+  alias GolfScoring.Communications
 
   alias GolfScoring.Competition.{
     CompetitionSide,
@@ -99,8 +100,14 @@ defmodule GolfScoring.Competition.Services.OpenRound do
         |> Ash.Changeset.set_context(%{round_opening_gate: proof})
 
       case Ash.update(changeset) do
-        {:ok, round} -> %{round: round, warnings: warnings}
-        {:error, error} -> Repo.rollback(error)
+        {:ok, round} ->
+          if operation == :open_scoring,
+            do: Communications.record_intents({:round_started, round_id})
+
+          %{round: round, warnings: warnings}
+
+        {:error, error} ->
+          Repo.rollback(error)
       end
     after
       if previous,

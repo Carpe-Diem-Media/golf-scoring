@@ -9,6 +9,7 @@ defmodule GolfScoring.Scoring.Services.SubmitGroupHole do
   alias GolfScoring.Accounts.PlayerAccessGrant
   alias GolfScoring.Accounts.PlayerAccessGrantGuard
   alias GolfScoring.Audit
+  alias GolfScoring.Communications
   alias GolfScoring.Competition.PlayingGroup
   alias GolfScoring.Competition.RoundEntry
   alias GolfScoring.Competition.Services.MysteryRevealCoordinator
@@ -337,6 +338,7 @@ defmodule GolfScoring.Scoring.Services.SubmitGroupHole do
   defp continue_after_idempotency_check(actor_ctx, cmd, locked, event_id, round_id) do
     case resolve_idempotency(cmd, actor_ctx, round_id) do
       {:ok, %HoleSubmission{} = existing} ->
+        Communications.record_intents({:hole_submission, existing.id})
         {:ok, %{receipt: existing, idempotent_retry?: true, broadcast: nil}}
 
       {:ok, :continue} ->
@@ -380,6 +382,7 @@ defmodule GolfScoring.Scoring.Services.SubmitGroupHole do
              expected_hole_id,
              event_id
            ),
+         :ok <- Communications.record_intents({:hole_submission, receipt.id}),
          {:ok, reveal_result} <-
            recheck_mystery(receipt, event_id) do
       broadcast_payload = %{
