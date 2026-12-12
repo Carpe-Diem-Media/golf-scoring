@@ -10,6 +10,12 @@ defmodule GolfScoring.Communications do
 
   require Logger
   alias GolfScoring.Communications.Dispatch
+  alias GolfScoring.Communications.InAppDelivery
+
+  defdelegate deliver_in_app(dispatch_id), to: InAppDelivery
+  defdelegate player_inbox(grant, event_id), to: InAppDelivery
+  defdelegate mark_in_app_message_seen(grant, event_id, id), to: InAppDelivery
+  defdelegate acknowledge_in_app_message(grant, event_id, id), to: InAppDelivery
 
   defdelegate create_event_message(actor, event_id, attrs), to: Dispatch
   defdelegate arm_event_message(actor, message), to: Dispatch

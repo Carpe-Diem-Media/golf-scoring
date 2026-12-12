@@ -190,7 +190,8 @@ defmodule GolfScoring.Communications.Dispatch do
               from e in Event, where: e.state not in [:archived, :cancelled], select: e.id
             ),
           order_by: m.id,
-          lock: "FOR UPDATE"
+          # Serialize projections without blocking foreign-key checks from delivery.
+          lock: "FOR NO KEY UPDATE"
       )
 
     dispatch_matches(messages, evidence, round)

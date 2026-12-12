@@ -19,6 +19,10 @@ defmodule GolfScoring.Communications.EventMessage do
       check_constraint :state, "event_messages_valid_state",
         check: "state IN ('draft', 'armed', 'scheduled', 'cancelled', 'closed')"
 
+      check_constraint :acknowledgement, "event_messages_acknowledgement_policy",
+        check:
+          "acknowledgement IN ('none', 'optional', 'required') AND (acknowledgement = 'none' OR 'in_app' = ANY(channels))"
+
       check_constraint :body, "event_messages_plain_text",
         check: "btrim(body) <> '' AND body !~ '[<>]'"
 
@@ -39,6 +43,7 @@ defmodule GolfScoring.Communications.EventMessage do
 
       accept [
         :body,
+        :acknowledgement,
         :trigger,
         :milestone,
         :audience,
@@ -83,6 +88,12 @@ defmodule GolfScoring.Communications.EventMessage do
 
   attributes do
     uuid_primary_key :id
+
+    attribute :acknowledgement, :atom do
+      allow_nil? false
+      default :none
+      constraints one_of: [:none, :optional, :required]
+    end
 
     attribute :body, :string do
       allow_nil? false
