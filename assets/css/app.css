@@ -113,3 +113,8 @@ html,
 body {
   overflow-x: clip;
 }
+
+.staff-email {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

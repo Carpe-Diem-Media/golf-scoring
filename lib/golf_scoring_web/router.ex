@@ -96,9 +96,13 @@ defmodule GolfScoringWeb.Router do
   scope "/admin" do
     pipe_through [:browser, :require_staff]
 
+    post "/staff", GolfScoringWeb.Admin.StaffController, :create
+
     ash_authentication_live_session :admin_staff do
       live "/", GolfScoringWeb.Admin.DashboardLive, :index
       live "/events/:event_id/course-setup", GolfScoringWeb.Admin.CourseSetupLive, :index
+      live "/staff", GolfScoringWeb.Admin.StaffLive, :accounts
+      live "/events/:event_id/staff", GolfScoringWeb.Admin.StaffLive, :roles
       live "/events/:event_id/sponsors", GolfScoringWeb.Admin.SponsorsLive, :index
       live "/events/:event_id/rounds/:round_id/setup", GolfScoringWeb.Admin.RoundSetupLive, :index
 
