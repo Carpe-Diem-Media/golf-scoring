@@ -20,21 +20,14 @@ defmodule GolfScoring.Communications do
   defdelegate trigger_scheduled_dispatch(message_id), to: Dispatch
   defdelegate trigger_workflow_dispatch(source), to: Dispatch
 
-  @doc "Best-effort post-commit projection. The durable source can be replayed independently."
-  def after_commit(source) do
-    case trigger_workflow_dispatch(source) do
-      {:ok, _} ->
+  @doc "Records local intents with their source, isolating failures so scores can still commit."
+  def record_intents({kind, id} = source) do
+    case Dispatch.record_in_transaction(source) do
+      :ok ->
         :ok
 
-      {:error, _} ->
-        Logger.warning(
-          "Message dispatch failed for committed #{elem(source, 0)} #{elem(source, 1)}"
-        )
+      {:error, type} ->
+        Logger.warning("Message dispatch failed for #{kind} #{id} (#{inspect(type)})")
     end
-  rescue
-    error ->
-      Logger.warning(
-        "Message dispatch failed for committed #{elem(source, 0)} #{elem(source, 1)} (#{inspect(error.__struct__)})"
-      )
   end
 end

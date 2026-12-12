@@ -13,6 +13,7 @@ defmodule GolfScoring.Communications.Dispatch do
     Workflow
   }
 
+  alias GolfScoring.Competition.Event
   alias GolfScoring.Repo
 
   def create_event_message(actor, event_id, attrs) do
@@ -96,8 +97,24 @@ defmodule GolfScoring.Communications.Dispatch do
 
   def trigger_scheduled_dispatch(id) do
     Repo.transaction(fn ->
-      Repo.one(from m in EventMessage, where: m.id == ^id, lock: "FOR UPDATE")
-      |> scheduled()
+      event =
+        Repo.one(
+          from e in Event,
+            where:
+              e.id in subquery(from m in EventMessage, where: m.id == ^id, select: m.event_id),
+            lock: "FOR UPDATE"
+        )
+
+      case event do
+        nil ->
+          Repo.rollback(:not_scheduled)
+
+        %{state: state} when state in [:archived, :cancelled] ->
+          Repo.rollback(:inactive_event)
+
+        _ ->
+          Repo.one(from m in EventMessage, where: m.id == ^id, lock: "FOR UPDATE") |> scheduled()
+      end
     end)
   end
 
@@ -141,18 +158,42 @@ defmodule GolfScoring.Communications.Dispatch do
 
   def trigger_workflow_dispatch(source) do
     with {:ok, round, time, evidence} <- Workflow.source(source) do
-      Repo.transaction(fn ->
-        messages =
-          Repo.all(
-            from m in EventMessage,
-              where: m.round_id == ^round and m.state == :armed and m.armed_at <= ^time,
-              order_by: m.id,
-              lock: "FOR UPDATE"
-          )
-
-        dispatch_matches(messages, evidence, round)
-      end)
+      Repo.transaction(fn -> project(round, time, evidence) end)
     end
+  end
+
+  @doc false
+  def record_in_transaction(source) do
+    true = Repo.in_transaction?()
+    Repo.query!("SAVEPOINT message_intents")
+
+    try do
+      {:ok, round, time, evidence} = Workflow.source(source)
+      project(round, time, evidence)
+      :ok
+    rescue
+      error ->
+        Repo.query!("ROLLBACK TO SAVEPOINT message_intents")
+        {:error, error.__struct__}
+    after
+      Repo.query!("RELEASE SAVEPOINT message_intents")
+    end
+  end
+
+  defp project(round, time, evidence) do
+    messages =
+      Repo.all(
+        from m in EventMessage,
+          where: m.round_id == ^round and m.state == :armed and m.armed_at <= ^time,
+          where:
+            m.event_id in subquery(
+              from e in Event, where: e.state not in [:archived, :cancelled], select: e.id
+            ),
+          order_by: m.id,
+          lock: "FOR UPDATE"
+      )
+
+    dispatch_matches(messages, evidence, round)
   end
 
   defp dispatch_matches([], _, _), do: []
@@ -185,16 +226,21 @@ defmodule GolfScoring.Communications.Dispatch do
   end
 
   defp insert_dispatch(message, identity, recipients, actor_id) do
-    dispatch =
-      record(MessageDispatch, %{event_message_id: message.id, trigger_identity: identity})
+    # Ash create actions roll back the outer transaction on a database error.
+    # Keep these local writes inside the caller's savepoint instead.
+    {1, [dispatch]} =
+      Repo.insert_all(
+        MessageDispatch,
+        [%{event_message_id: message.id, trigger_identity: identity}],
+        returning: true
+      )
 
-    for recipient <- recipients, channel <- message.channels do
-      record(MessageDelivery, %{
-        message_dispatch_id: dispatch.id,
-        recipient_identity: recipient,
-        channel: channel
-      })
-    end
+    deliveries =
+      for recipient <- recipients, channel <- message.channels do
+        %{message_dispatch_id: dispatch.id, recipient_identity: recipient, channel: channel}
+      end
+
+    Repo.insert_all(MessageDelivery, deliveries)
 
     if actor_id do
       Audit.record_staff_event(

@@ -4,6 +4,7 @@ defmodule GolfScoring.Communications.MessageDispatchTest do
   alias Ecto.Adapters.SQL.Sandbox
   alias GolfScoring.Communications
   alias GolfScoring.Communications.{MessageDelivery, MessageDispatch}
+  alias GolfScoring.Competition
   alias GolfScoring.Repo
   alias GolfScoring.Scoring
   alias GolfScoring.Scoring.Services.PaperRecoveryFixtures
@@ -156,6 +157,38 @@ defmodule GolfScoring.Communications.MessageDispatchTest do
              Communications.trigger_manual_dispatch(f.admin, message, Ecto.UUID.generate())
   end
 
+  test "a cancelled event cannot create future scheduled dispatches", %{f: f} do
+    draft = draft!(f, :scheduled_time, %{audience: :all_event_players})
+
+    assert {:ok, scheduled} =
+             Communications.schedule_event_message(
+               f.admin,
+               draft,
+               DateTime.add(DateTime.utc_now(), 60)
+             )
+
+    assert {:ok, _} = Competition.cancel_event(f.event, actor: f.admin)
+
+    Repo.query!(
+      "UPDATE event_messages SET scheduled_at=now() - interval '1 minute' WHERE id=$1",
+      [Ecto.UUID.dump!(scheduled.id)]
+    )
+
+    assert {:error, :inactive_event} = Communications.trigger_scheduled_dispatch(scheduled.id)
+    assert identities(scheduled) == []
+  end
+
+  test "an event-wide notice includes eligible players outside the associated round", %{f: f} do
+    other = Competition.create_round!(f.event.id, f.course.id, actor: f.admin)
+    message = arm!(f, :manual, %{audience: :all_event_players, round_id: other.id})
+
+    assert {:ok, dispatch} =
+             Communications.trigger_manual_dispatch(f.admin, message, Ecto.UUID.generate())
+
+    assert Enum.sort(Enum.map(deliveries(dispatch), & &1.recipient_identity)) ==
+             Enum.sort(Enum.map(f.entries, &"player:#{&1.player_id}"))
+  end
+
   test "rejects unsafe content, simulated arrival, wrong scope and revoked staff", %{f: f} do
     attrs = %{trigger: :manual, audience: :all_event_players, channels: [:in_app], body: "Notice"}
 
@@ -289,9 +322,27 @@ defmodule GolfScoring.Communications.MessageDispatchTest do
 
     assert [%{state: :pending}] = deliveries(dispatch)
 
-    for {group, entries} <- [{f.group, f.entries}, {f.group_b, f.entries_b}] do
-      StandingsFixtures.submit(f, group, entries, f.start_hole, 0)
+    handler = make_ref()
+
+    :ok =
+      :telemetry.attach(
+        handler,
+        [:golf_scoring, :repo, :query],
+        &__MODULE__.capture_commit/4,
+        self()
+      )
+
+    try do
+      StandingsFixtures.submit(f, f.group, f.entries, f.start_hole, 0)
+      assert_receive {:message_test, :receipt_written}
+      assert_receive {:message_test, next}
+      assert next == :deliveries_written
+      assert_receive {:message_test, :committed}
+    after
+      :telemetry.detach(handler)
     end
+
+    StandingsFixtures.submit(f, f.group_b, f.entries_b, f.start_hole, 0)
 
     assert length(identities(message)) == 2
 
@@ -299,6 +350,24 @@ defmodule GolfScoring.Communications.MessageDispatchTest do
       assert "holes_completed:#{group.id}:1" in identities(message)
     end
   end
+
+  def capture_commit(_, _, %{query: query}, owner) when owner == self() do
+    cond do
+      query =~ ~r/INSERT INTO .*"hole_submissions"/ ->
+        send(owner, {:message_test, :receipt_written})
+
+      query =~ ~r/INSERT INTO .*"message_deliveries"/ ->
+        send(owner, {:message_test, :deliveries_written})
+
+      query == "commit" ->
+        send(owner, {:message_test, :committed})
+
+      true ->
+        :ok
+    end
+  end
+
+  def capture_commit(_, _, _, _), do: :ok
 
   defp cleanup_after_test(message) do
     on_exit(fn ->

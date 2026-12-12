@@ -26,11 +26,6 @@ defmodule GolfScoring.Communications.MessageDispatch do
       primary? true
       public? false
     end
-
-    create :record do
-      public? false
-      accept [:trigger_identity, :event_message_id]
-    end
   end
 
   policies do

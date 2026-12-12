@@ -47,7 +47,6 @@ defmodule GolfScoring.Competition.Services.OpenRound do
             {:round_scoring_opened, %{event_id: event_id, round_id: round_id}}
           )
 
-          Communications.after_commit({:round_started, round_id})
           {:ok, opening_result}
 
         {_operation, result} ->
@@ -101,8 +100,14 @@ defmodule GolfScoring.Competition.Services.OpenRound do
         |> Ash.Changeset.set_context(%{round_opening_gate: proof})
 
       case Ash.update(changeset) do
-        {:ok, round} -> %{round: round, warnings: warnings}
-        {:error, error} -> Repo.rollback(error)
+        {:ok, round} ->
+          if operation == :open_scoring,
+            do: Communications.record_intents({:round_started, round_id})
+
+          %{round: round, warnings: warnings}
+
+        {:error, error} ->
+          Repo.rollback(error)
       end
     after
       if previous,

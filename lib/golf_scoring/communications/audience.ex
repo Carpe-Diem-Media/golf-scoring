@@ -24,7 +24,9 @@ defmodule GolfScoring.Communications.Audience do
           e.event_id == ^message.event_id and e.registration_status in [:expected, :checked_in]
 
     entries =
-      if message.round_id, do: where(entries, [e], e.round_id == ^message.round_id), else: entries
+      if message.round_id && message.audience != :all_event_players,
+        do: where(entries, [e], e.round_id == ^message.round_id),
+        else: entries
 
     entries = if group, do: where(entries, [e], e.playing_group_id == ^group), else: entries
 

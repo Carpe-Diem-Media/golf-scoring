@@ -30,11 +30,6 @@ defmodule GolfScoring.Communications.MessageDelivery do
       primary? true
       public? false
     end
-
-    create :record do
-      public? false
-      accept [:recipient_identity, :channel, :message_dispatch_id]
-    end
   end
 
   policies do
