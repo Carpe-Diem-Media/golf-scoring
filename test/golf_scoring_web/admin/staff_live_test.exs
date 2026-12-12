@@ -29,17 +29,26 @@ defmodule GolfScoringWeb.Admin.StaffLiveTest do
   } do
     system_admin(f, true)
     {:ok, view, _} = live(conn, "/admin/staff")
-    assert has_element?(view, "#provision-staff[method=post]")
+    refute has_element?(view, "#provision-staff[phx-submit]")
+
+    assert has_element?(
+             view,
+             "#provision-staff[method=post][action='/admin/staff'] input[name=_csrf_token]"
+           )
+
     email = "desk-#{Ecto.UUID.generate()}@example.test"
     password = Ecto.UUID.generate()
 
-    html =
+    response =
       view
       |> form("#provision-staff",
         staff: %{email: email, password: password, password_confirmation: password}
       )
-      |> render_submit()
+      |> submit_form(conn)
 
+    assert redirected_to(response) == "/admin/staff"
+    {:ok, view, html} = live(response, "/admin/staff")
+    assert html =~ "Staff account created"
     refute html =~ password
     assert html =~ email
     user = Repo.get_by!(StaffUser, email: email)
@@ -133,6 +142,30 @@ defmodule GolfScoringWeb.Admin.StaffLiveTest do
 
     assert has_element?(view, "#staff-unavailable")
     refute Repo.get_by(EventStaffAssignment, event_id: f.event.id, role: :scoring_support)
+  end
+
+  test "provisioning rechecks system authority and never echoes rejected credentials", %{
+    conn: conn,
+    f: f
+  } do
+    email = "unapproved-#{Ecto.UUID.generate()}@example.test"
+    password = Ecto.UUID.generate()
+    attrs = %{"email" => email, "password" => password, "password_confirmation" => password}
+    system_admin(f, true)
+    {:ok, view, _} = live(conn, "/admin/staff")
+    system_admin(f, false)
+    rejected = view |> form("#provision-staff", staff: attrs) |> submit_form(conn)
+    assert redirected_to(rejected) == "/admin/staff"
+    refute Repo.get_by(StaffUser, email: email)
+    system_admin(f, true)
+
+    invalid =
+      post(conn, "/admin/staff", %{"staff" => %{attrs | "password_confirmation" => "different"}})
+
+    {:ok, _, html} = live(invalid, "/admin/staff")
+    assert html =~ "matching passwords"
+    refute html =~ password
+    refute Repo.get_by(StaffUser, email: email)
   end
 
   defp system_admin(f, enabled) do

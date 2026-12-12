@@ -2,7 +2,6 @@ defmodule GolfScoringWeb.Admin.StaffLive do
   @moduledoc false
   use GolfScoringWeb, :live_view
   alias GolfScoring.Accounts
-  alias GolfScoring.Accounts.Services.ProvisionStaffUser
   alias GolfScoring.Accounts.StaffDirectory
 
   @roles [:event_admin, :competition_manager, :registration_staff, :scoring_support]
@@ -40,15 +39,6 @@ defmodule GolfScoringWeb.Admin.StaffLive do
 
   defp perform(%{rows: []}, _, _), do: {:error, :unavailable}
 
-  defp perform(%{live_action: :accounts, staff: actor}, "provision", %{"staff" => values})
-       when is_map(values) do
-    ProvisionStaffUser.provision(actor, %{
-      email: values["email"],
-      password: values["password"],
-      password_confirmation: values["password_confirmation"]
-    })
-  end
-
   defp perform(%{live_action: :accounts} = scope, action, %{"id" => id}) do
     case Enum.find(scope.rows, &(&1.id == id)) do
       nil -> {:error, :unavailable}
@@ -84,10 +74,6 @@ defmodule GolfScoringWeb.Admin.StaffLive do
   defp change_account(_, _, _), do: {:error, :unavailable}
 
   defp feedback({:ok, _}), do: "Changes saved."
-  defp feedback({:error, :email_already_exists}), do: "A staff account already uses this email."
-
-  defp feedback({:error, :invalid_credentials}),
-    do: "Check the email and matching passwords of at least 15 characters."
 
   defp feedback({:error, %Ash.Error.Invalid{errors: errors}}) do
     Enum.find_value(errors, "Changes were not saved. Check the staff account and role.", fn
@@ -127,11 +113,18 @@ defmodule GolfScoringWeb.Admin.StaffLive do
           <p :if={@notice} role="status">{@notice}</p>
           <section :if={@live_action == :accounts} id="global-staff">
             <p>System admins manage accounts. Event access requires a separate role.</p>
-            <details id={"provision-panel-#{length(@rows)}"} class="my-4">
+            <details class="my-4" open={Phoenix.Flash.get(@flash, :error) != nil}>
               <summary class="min-h-11 cursor-pointer py-2 font-semibold focus-visible:outline-2">
                 Add staff account
               </summary>
-              <form method="post" id="provision-staff" phx-submit="provision" class="max-w-md">
+              <%!-- Keep credentials out of LiveView socket messages and crash reports. --%>
+              <.form
+                for={%{}}
+                action={~p"/admin/staff"}
+                method="post"
+                id="provision-staff"
+                class="max-w-md"
+              >
                 <.input
                   name="staff[email]"
                   id="new-email"
@@ -164,7 +157,7 @@ defmodule GolfScoringWeb.Admin.StaffLive do
                   class={field()}
                 />
                 <button class={control()}>Create account</button>
-              </form>
+              </.form>
             </details>
             <ul class="divide-y divide-base-300 border-y border-base-300">
               <li :for={u <- @rows} id={"account-#{u.id}"} class="space-y-2 py-4">
