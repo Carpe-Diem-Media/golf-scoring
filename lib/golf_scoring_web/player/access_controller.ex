@@ -6,7 +6,14 @@ defmodule GolfScoringWeb.Player.AccessController do
   alias GolfScoring.Accounts.PlayerAccessExchange
   alias GolfScoringWeb.Player.Session
 
-  def exchange(conn, %{"token" => token}) when is_binary(token) do
+  def exchange(conn, params) do
+    conn
+    |> put_resp_header("referrer-policy", "no-referrer")
+    |> put_resp_header("cache-control", "no-store")
+    |> redeem(params)
+  end
+
+  defp redeem(conn, %{"token" => token}) when is_binary(token) do
     case PlayerAccessExchange.exchange(token) do
       {:ok, grant} ->
         conn
@@ -21,7 +28,7 @@ defmodule GolfScoringWeb.Player.AccessController do
     end
   end
 
-  def exchange(conn, _params) do
+  defp redeem(conn, _params) do
     conn
     |> put_status(:unauthorized)
     |> text("Authentication failed")
