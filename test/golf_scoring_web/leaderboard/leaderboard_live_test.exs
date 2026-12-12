@@ -2,6 +2,7 @@ defmodule GolfScoringWeb.Leaderboard.LeaderboardLiveTest do
   use GolfScoringWeb.ConnCase, async: false
   import Phoenix.LiveViewTest
   import GolfScoringWeb.StandingsFixtures
+  alias GolfScoring.Competition
   alias GolfScoring.Scoring
 
   setup context do
@@ -53,6 +54,32 @@ defmodule GolfScoringWeb.Leaderboard.LeaderboardLiveTest do
     send(view.pid, {:mystery_reveal_changed, %{round_id: f.round.id}})
     assert render(view) =~ "Standings are unavailable"
     refute has_element?(view, "table")
+  end
+
+  @tag :fixture
+  test "both staff views follow committed publication and reopen", %{conn: conn, fixture: f} do
+    closed = ready_round!(f)
+    conn = authenticate(conn, f.admin.email)
+    {:ok, both, _} = live(conn, path(f))
+
+    {:ok, standard, _} =
+      live(
+        conn,
+        "/admin/events/#{f.event.id}/rounds/#{f.round.id}/standard-standings/#{f.track.id}"
+      )
+
+    assert render(both) =~ "Provisional"
+    assert render(standard) =~ "Provisional"
+    assert {:ok, final} = Competition.finalize_round(closed, actor: f.admin)
+    assert has_element?(both, "#mystery-standings caption", "Official Mystery standings")
+    assert has_element?(both, "#standard-standings tbody td:last-child", "Official")
+    assert has_element?(standard, "#standings caption", "Official Standard standings")
+    assert {:ok, _} = Competition.reopen_round(final, "Check score", actor: f.admin)
+
+    for view <- [both, standard] do
+      assert render(view) =~ "Provisional"
+      refute render(view) =~ "Official"
+    end
   end
 
   defp submit!(f, group, entries) do

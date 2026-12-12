@@ -32,6 +32,7 @@ defmodule GolfScoringWeb.Leaderboard.LeaderboardLive do
 
   def handle_info({event, %{round_id: id}}, %{assigns: %{round_id: id}} = socket)
       when event in [
+             :round_standings_changed,
              :mystery_reveal_changed,
              :group_hole_submitted,
              :score_query_opened,
@@ -65,7 +66,7 @@ defmodule GolfScoringWeb.Leaderboard.LeaderboardLive do
       >
         <div id="round-leaderboard" class="space-y-8">
           <div class="flex flex-wrap items-center justify-between gap-3">
-            <p>Provisional standings</p>
+            <p :if={@board} role="status">{Components.publication(@board)} standings</p>
             <button
               id="refresh-standings"
               type="button"
@@ -87,7 +88,7 @@ defmodule GolfScoringWeb.Leaderboard.LeaderboardLive do
               </p>
               <Components.standings
                 id="mystery-standings"
-                caption="Provisional Mystery standings"
+                caption={"#{Components.publication(@board)} Mystery standings"}
                 rows={@board.mystery}
               />
             </section>
@@ -95,7 +96,7 @@ defmodule GolfScoringWeb.Leaderboard.LeaderboardLive do
               <h2 id="standard-heading" class="text-xl font-semibold">Standard Better-Ball</h2>
               <Components.standings
                 id="standard-standings"
-                caption="Provisional Standard standings"
+                caption={"#{Components.publication(@board)} Standard standings"}
                 rows={@board.standard}
               />
             </section>
