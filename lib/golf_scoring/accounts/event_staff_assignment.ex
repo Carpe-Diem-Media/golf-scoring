@@ -56,6 +56,14 @@ defmodule GolfScoring.Accounts.EventStaffAssignment do
       change {GolfScoring.Accounts.EventStaffAssignmentGuard, operation: :assign}
     end
 
+    create :recover_event_admin do
+      public? false
+      accept [:event_id, :staff_user_id]
+      transaction? true
+      change set_attribute(:role, :event_admin)
+      change {GolfScoring.Accounts.EventStaffAssignmentGuard, operation: :recover}
+    end
+
     create :create_initial_event_admin_internal do
       public? false
       accept [:event_id, :staff_user_id]
@@ -74,6 +82,12 @@ defmodule GolfScoring.Accounts.EventStaffAssignment do
   end
 
   policies do
+    policy action(:recover_event_admin) do
+      access_type :strict
+      forbid_unless actor_attribute_equals(:status, :active)
+      authorize_if actor_attribute_equals(:system_admin, true)
+    end
+
     policy action(:assign_event_staff_role) do
       access_type :strict
       authorize_if {GolfScoring.Accounts.Checks.ActiveEventRole, role: :event_admin}

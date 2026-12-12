@@ -428,6 +428,112 @@ defmodule GolfScoring.Competition.EventTest do
     end
   end
 
+  test "recovery creates a fresh assignment and one audit without granting the actor event authority" do
+    event = create_event!()
+    actor = create_system_admin!()
+    previous = create_event_admin!(event)
+    target = create_staff_user!()
+    {:ok, old} = assign_role(previous, event, target, :event_admin)
+    {:ok, _} = Accounts.revoke_event_staff_role(old, actor: previous)
+    set_staff_status!(previous, :suspended)
+
+    assert {:ok, assignment} = recover(actor, event, target)
+    assert assignment.id != old.id
+    assert assignment_status(old.id) == "revoked"
+    assert assignment.role == :event_admin
+    assert assignment.status == :active
+    assert effective_event_admin_count(event.id) == 1
+    assert {:error, _} = assign_role(actor, event, actor, :registration_staff)
+    assert {:error, _} = recover(actor, event, actor)
+    assert [audit] = Enum.filter(event_audits(event.id), &(&1.action == "event_admin_recovered"))
+    assert audit.actor_staff_user_id == actor.id
+    assert audit.context["assignment_id"] == assignment.id
+    assert audit.context["staff_user_id"] == target.id
+    assert audit.context["event_id"] == event.id
+    assert audit.context["role"] == "event_admin"
+    assert audit.context["recovery_reason"] == "no_effective_event_admin"
+  end
+
+  test "recovery refuses existing authority, archived events and inactive targets" do
+    event = create_event!()
+    admin = create_event_admin!(event)
+    actor = create_system_admin!()
+    target = create_staff_user!()
+    assert {:error, _} = recover(actor, event, target)
+    set_staff_status!(admin, :disabled)
+
+    for status <- [:suspended, :disabled] do
+      set_staff_status!(target, status)
+      assert {:error, _} = recover(actor, event, target)
+    end
+
+    set_staff_status!(target, :active)
+    set_event_state!(event, :archived)
+    assert {:error, _} = recover(actor, event, target)
+    assert event_audits(event.id) == []
+    assert effective_event_admin_count(event.id) == 0
+  end
+
+  test "recovery rechecks the current SYSTEM_ADMIN capability and account status" do
+    event = create_event!()
+    actor = create_system_admin!()
+    target = create_staff_user!()
+    assert {:error, _} = recover(target, event, target)
+    assert {:error, _} = recover(nil, event, target)
+    set_staff_status!(actor, :suspended)
+    assert {:error, _} = recover(actor, event, target)
+
+    Repo.query!("UPDATE staff_users SET status='active', system_admin=FALSE WHERE id=$1", [
+      Ecto.UUID.dump!(actor.id)
+    ])
+
+    assert {:error, _} = recover(actor, event, target)
+    assert event_audits(event.id) == []
+    assert effective_event_admin_count(event.id) == 0
+  end
+
+  test "a failed recovery audit rolls back the new EventAdmin assignment" do
+    event = create_event!()
+    actor = create_system_admin!()
+    target = create_staff_user!()
+    install_audit_failure_trigger!()
+    assert {:error, _} = recover(actor, event, target)
+    assert assignment_count(event.id, target.id, :event_admin, :active) == 0
+    assert event_audits(event.id) == []
+  end
+
+  @tag :real_concurrency
+  test "two recovery attempts on independent connections create one authority and one audit" do
+    event = create_event!()
+    actor = create_system_admin!()
+    first = create_staff_user!()
+    second = create_staff_user!()
+    blocker = start_event_lock_blocker(event.id)
+    blocker_pid = await_blocker!(blocker, :gls12_event_lock_held)
+
+    try do
+      tasks =
+        for {tag, target} <- [first: first, second: second] do
+          start_independent_operation(tag, fn -> recover(actor, event, target) end)
+        end
+
+      pids = await_operation_pids([:first, :second])
+      assert length(Enum.uniq(pids)) == 2
+      refute blocker_pid in pids
+      await_lock_waiters!(pids)
+      send(blocker.pid, :release_gls12_lock)
+      assert {:ok, :released} = Task.await(blocker, 10_000)
+      results = Enum.map(tasks, &Task.await(&1, 10_000))
+      assert Enum.count(results, &match?({:ok, _}, &1)) == 1
+      assert Enum.count(results, &match?({:error, _}, &1)) == 1
+      assert effective_event_admin_count_unboxed(event.id) == 1
+      assert event_audit_count_unboxed(event.id, "event_admin_recovered") == 1
+    after
+      release_event_blocker(blocker)
+      cleanup_committed_fixture(event.id, [actor.id, first.id, second.id])
+    end
+  end
+
   test "assignment and revocation audits identify the actor, Event, StaffUser, role, and status" do
     event = create_event!()
     admin = create_event_admin!(event)
@@ -677,6 +783,10 @@ defmodule GolfScoring.Competition.EventTest do
     Repo.get!(StaffUser, staff.id)
   end
 
+  defp recover(actor, event, target) do
+    Accounts.recover_event_admin(%{event_id: event.id, staff_user_id: target.id}, actor: actor)
+  end
+
   defp assign_role(actor, event, staff, role) do
     Accounts.assign_event_staff_role(
       %{event_id: event.id, staff_user_id: staff.id, role: role},
@@ -805,7 +915,7 @@ defmodule GolfScoring.Competition.EventTest do
     CREATE FUNCTION gls12_reject_event_staff_audit() RETURNS trigger
     LANGUAGE plpgsql AS $$
     BEGIN
-      IF NEW.action IN ('event_staff_role_assigned', 'event_staff_role_revoked') THEN
+      IF NEW.action IN ('event_staff_role_assigned', 'event_staff_role_revoked', 'event_admin_recovered') THEN
         RAISE EXCEPTION 'simulated GLS-12 audit failure';
       END IF;
       RETURN NEW;

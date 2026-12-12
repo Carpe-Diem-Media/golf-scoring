@@ -17,6 +17,7 @@ defmodule GolfScoring.Accounts do
     end
 
     resource GolfScoring.Accounts.EventStaffAssignment do
+      define :recover_event_admin, action: :recover_event_admin
       define :assign_event_staff_role, action: :assign_event_staff_role
       define :revoke_event_staff_role, action: :revoke_event_staff_role
     end

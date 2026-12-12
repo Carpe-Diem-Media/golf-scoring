@@ -60,10 +60,12 @@ defmodule GolfScoring.Accounts.EventAuthorityLock do
 
   defp lock_staff_users(staff_user_ids) do
     Repo.query!(
-      "SELECT id::text, status FROM staff_users WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE",
+      "SELECT id::text, status, system_admin FROM staff_users WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE",
       [Enum.map(staff_user_ids, &Ecto.UUID.dump!/1)]
     ).rows
-    |> Map.new(fn [id, status] -> {Ecto.UUID.cast!(id), %{status: status}} end)
+    |> Map.new(fn [id, status, system_admin] ->
+      {Ecto.UUID.cast!(id), %{status: status, system_admin: system_admin}}
+    end)
   end
 
   defp lock_assignments(event_id, staff_user_ids, assignment_ids) do
