@@ -231,9 +231,9 @@ jobs:
           test -s priv/static/assets/js/app.js
           node -e 'const fs = require("node:fs"); const bundle = fs.readFileSync("priv/static/assets/js/app.js", "utf8"); if (!bundle.includes("ScoringQueue") || !bundle.includes("submit_queued_hole")) process.exit(1);'
 
-      # The existing `test` alias runs `ash.setup --quiet` first.
-      # Because this job gets a fresh PostgreSQL service, this also proves
-      # database setup/migration health from an empty CI database.
+      - name: Prepare the isolated PostgreSQL service
+        run: mix ash.setup --quiet
+
       - name: Run test suite with coverage
         run: mix test --cover
 

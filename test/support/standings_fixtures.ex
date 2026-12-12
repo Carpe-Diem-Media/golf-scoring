@@ -2,10 +2,10 @@ defmodule GolfScoringWeb.StandingsFixtures do
   @moduledoc false
   import ExUnit.Assertions, only: [assert: 1]
   import ExUnit.Callbacks, only: [on_exit: 1]
+  import GolfScoring.TestDatabase, only: [verify_identity!: 0]
   import Phoenix.LiveViewTest
   import Phoenix.ConnTest
   @endpoint GolfScoringWeb.Endpoint
-  @mix_env Mix.env()
   alias Ecto.Adapters.SQL.Sandbox
   alias GolfScoring.Competition
   alias GolfScoring.Repo
@@ -63,28 +63,6 @@ defmodule GolfScoringWeb.StandingsFixtures do
       "UPDATE event_staff_assignments SET role=$2, status=$3 WHERE event_id=$1::uuid AND staff_user_id=$4::uuid",
       [uuid(f.event.id), role, status, uuid(f.admin.id)]
     )
-  end
-
-  defp verify_identity! do
-    rows = Repo.query!("SELECT current_database(), current_user").rows
-    runner = Map.new(["CI", "GITHUB_ACTIONS", "GITHUB_REPOSITORY"], &{&1, System.get_env(&1)})
-
-    case {@mix_env, rows, runner} do
-      {:test, [["golf_scoring_test", "golf_scoring_test"]],
-       %{"CI" => nil, "GITHUB_ACTIONS" => nil, "GITHUB_REPOSITORY" => nil}} ->
-        :ok
-
-      {:test, [["golf_scoring_test", "golf_scoring_ci"]],
-       %{
-         "CI" => "true",
-         "GITHUB_ACTIONS" => "true",
-         "GITHUB_REPOSITORY" => "Carpe-Diem-Media/golf-scoring"
-       }} ->
-        :ok
-
-      _ ->
-        raise "refusing writes outside the allocated test database and role"
-    end
   end
 
   defp fixture!(mode) when mode in [:both, :two_rules] do

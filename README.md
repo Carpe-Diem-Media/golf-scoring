@@ -10,11 +10,21 @@ Run `devcore-project activate` to provision the project databases and render the
 
 ```sh
 devcore-project run dev -- mix setup
-devcore-project run dev -- mix ash.setup
 devcore-project run dev -- mix phx.server
 ```
 
-Visit http://localhost:4101. Run tests with `devcore-project run test -- mix test`.
+Visit http://localhost:4101.
+
+## Local tests
+
+Use the provisioned DevCore test database. Run these commands from the checkout.
+
+```sh
+devcore-project doctor
+MIX_ENV=test devcore-project run test -- mix run -e 'Mix.Tasks.Test.run([])'
+```
+
+Pass test file paths in the list for a focused run. Before ExUnit starts, the test helper checks the Mix environment and queries PostgreSQL for the connected database and role. Both must be `golf_scoring_test` locally. Stop on any mismatch. Local tests never run database setup. GitHub Actions prepares its own isolated PostgreSQL service before running coverage.
 
 The main checkout uses port 4101. Allocate ports 4102 through 4121 to worktrees, one port per running checkout. For example:
 

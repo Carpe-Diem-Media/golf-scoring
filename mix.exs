@@ -115,8 +115,7 @@ defmodule GolfScoring.MixProject do
         "esbuild golf_scoring --minify",
         "phx.digest"
       ],
-      precommit: ["format --check-formatted", "compile --warnings-as-errors", "test"],
-      test: ["ash.setup --quiet", "test"]
+      precommit: ["format --check-formatted", "compile --warnings-as-errors", "test"]
     ]
   end
 end
