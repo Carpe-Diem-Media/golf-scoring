@@ -63,7 +63,8 @@ config :golf_scoring,
     GolfScoring.Communications,
     GolfScoring.Competition,
     GolfScoring.GolfCatalog,
-    GolfScoring.Scoring
+    GolfScoring.Scoring,
+    GolfScoring.SideCompetitions
   ]
 
 # Configure the endpoint
