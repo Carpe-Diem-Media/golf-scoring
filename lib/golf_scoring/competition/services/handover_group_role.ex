@@ -18,19 +18,44 @@ defmodule GolfScoring.Competition.Services.HandoverGroupRole do
 
   @spec run(map(), Ecto.UUID.t(), Ecto.UUID.t(), Ecto.UUID.t(), Ecto.UUID.t(), atom()) ::
           {:ok, GroupRoleAssignment.t()} | {:error, term()}
-  def run(actor, event_id, round_id, playing_group_id, replacement_entry_id, role)
+  def run(
+        actor,
+        event_id,
+        round_id,
+        playing_group_id,
+        replacement_entry_id,
+        role,
+        expected \\ :current
+      )
+
+  def run(actor, event_id, round_id, playing_group_id, replacement_entry_id, role, expected)
       when role in [:primary_scorer, :designated_verifier] and is_map(actor) do
     if Repo.in_transaction?() do
       {:error, :transaction_already_open}
     else
-      run_standalone(actor, event_id, round_id, playing_group_id, replacement_entry_id, role)
+      run_standalone(
+        actor,
+        event_id,
+        round_id,
+        playing_group_id,
+        replacement_entry_id,
+        role,
+        expected
+      )
     end
   end
 
-  def run(_actor, _event_id, _round_id, _playing_group_id, _replacement_entry_id, _role),
-    do: {:error, :invalid_input}
+  def run(_, _, _, _, _, _, _), do: {:error, :invalid_input}
 
-  defp run_standalone(actor, event_id, round_id, playing_group_id, replacement_entry_id, role) do
+  defp run_standalone(
+         actor,
+         event_id,
+         round_id,
+         playing_group_id,
+         replacement_entry_id,
+         role,
+         expected
+       ) do
     actor_id = Map.get(actor, :id)
 
     Repo.transaction(fn ->
@@ -42,6 +67,7 @@ defmodule GolfScoring.Competition.Services.HandoverGroupRole do
            :ok <- group_belongs_to_round(group, round_id),
            {:ok, active_assignments} <- lock_active_assignments_for_group(group.id),
            {:ok, current} <- active_assignment_for_role(active_assignments, role),
+           :ok <- check_assignment(current, expected),
            {:ok, replacement} <- lock_round_entry(replacement_entry_id),
            :ok <- entry_belongs_to_round(replacement, round_id, event_id),
            :ok <- entry_in_group(replacement, playing_group_id),
@@ -59,6 +85,10 @@ defmodule GolfScoring.Competition.Services.HandoverGroupRole do
     end)
     |> normalize_result()
   end
+
+  defp check_assignment(_, :current), do: :ok
+  defp check_assignment(%{id: id}, id), do: :ok
+  defp check_assignment(_, _), do: {:error, :stale_assignment}
 
   defp authorize(actor_id, event_id) do
     if ActiveEventRole.authorized?(actor_id, event_id, @handover_roles) do
@@ -166,6 +196,13 @@ defmodule GolfScoring.Competition.Services.HandoverGroupRole do
       nil -> {:error, :no_active_assignment}
       assignment -> {:ok, assignment}
     end
+  end
+
+  def eligible_replacement?(state, entry) do
+    state = Atom.to_string(state)
+
+    state in @handover_round_states and
+      validate_handover_replacement(%{state: state}, entry) == :ok
   end
 
   defp validate_handover_replacement(%{state: state}, entry)

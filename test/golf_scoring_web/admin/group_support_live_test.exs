@@ -1,0 +1,150 @@
+defmodule GolfScoringWeb.Admin.GroupSupportLiveTest do
+  use GolfScoringWeb.ConnCase, async: false
+  import Phoenix.LiveViewTest
+  alias GolfScoring.{Accounts, Competition, Repo, Scoring}
+  alias GolfScoring.Competition.GroupRoleAssignment
+  alias GolfScoring.Scoring.Services.PaperRecoveryFixtures, as: Fixtures
+  alias GolfScoringWeb.StandingsFixtures, as: Staff
+
+  setup %{conn: conn} = context do
+    %{fixture: f} = Staff.setup_fixture(Map.get(context, :mode, :group_support))
+    %{conn: Staff.authenticate(conn, f.admin.email), f: f}
+  end
+
+  test "shows only the selected group's start, roles and accepted progress", %{conn: conn, f: f} do
+    Staff.submit(f, f.group, f.entries, hd(f.route), 0)
+    [result | _] = results(f)
+
+    {:ok, _} =
+      Scoring.query_hole_result(f.admin, f.event.id, f.round.id, %{
+        hole_result_id: result.id,
+        expected_revision: 1,
+        reason: "Check signed card"
+      })
+
+    {:ok, view, _} = live(conn, path(f))
+    assert has_element?(view, "#blockers", "Awaiting verification: 3 · Unresolved queries: 1")
+    assert has_element?(view, "#group-start", "1A")
+    assert has_element?(view, "#last-receipt", "Hole 1 · revision 1")
+    assert has_element?(view, "#primary_scorer", "Version 1")
+    assert has_element?(view, "#designated_verifier", "Unassigned")
+  end
+
+  test "support can hand over scoring without changing results, and queued authority expires", %{
+    conn: conn,
+    f: f
+  } do
+    [old, replacement, _] = f.entries
+    {:ok, %{grant: grant}} = Accounts.issue_player_access(f.admin, f.event.id, old.player_id)
+    Staff.submit(f, f.group, f.entries, hd(f.route), 0)
+    before = results(f)
+    Staff.role!(f, "scoring_support", "active")
+    {:ok, view, _} = live(conn, path(f))
+    assert handover(view, :primary_scorer, replacement) =~ "Role handed over"
+    assert has_element?(view, "#primary_scorer", "Version 2")
+    assert active(f, :primary_scorer).round_entry_id == replacement.id
+
+    queued = %{
+      client_submission_id: Ecto.UUID.generate(),
+      playing_group_id: f.group.id,
+      round_hole_id: Enum.at(f.route, 1).id,
+      expected_group_score_revision: 1,
+      role_assignment_version: 1,
+      captured_at: DateTime.utc_now(),
+      results:
+        Enum.map(f.entries, &%{round_entry_id: &1.id, outcome: :holed_out, gross_strokes: 4})
+    }
+
+    assert {:error, :stale_role_assignment} =
+             Scoring.submit_group_hole(grant, f.event.id, f.round.id, queued)
+
+    render_click(view, "edit_score", %{"gross_strokes" => 1})
+    assert results(f) == before
+  end
+
+  test "a stale operator cannot overwrite a newer handover", %{conn: conn, f: f} do
+    [_, successor, other] = f.entries
+    {:ok, view, _} = live(conn, path(f))
+
+    {:ok, _} =
+      Competition.handover_primary_scorer(
+        f.admin,
+        f.event.id,
+        f.round.id,
+        f.group.id,
+        successor.id
+      )
+
+    assert handover(view, :primary_scorer, other) =~ "The role changed"
+    assert active(f, :primary_scorer).round_entry_id == successor.id
+  end
+
+  test "competition manager hands over verification independently", %{conn: conn, f: f} do
+    [scorer, verifier, other] = f.entries
+    Fixtures.set_round_state!(f.round, :draft)
+
+    {:ok, _} =
+      Competition.assign_designated_verifier(
+        f.admin,
+        f.event.id,
+        f.round.id,
+        f.group.id,
+        verifier.id
+      )
+
+    Fixtures.set_round_state!(f.round, :scoring_open)
+    Staff.role!(f, "competition_manager", "active")
+    {:ok, view, _} = live(conn, path(f))
+    assert handover(view, :designated_verifier, other) =~ "Role handed over"
+    assert active(f, :designated_verifier).round_entry_id == other.id
+    assert active(f, :primary_scorer).round_entry_id == scorer.id
+  end
+
+  @tag mode: :both
+  test "group links stay scoped and forged replacements cannot cross groups", %{conn: conn, f: f} do
+    other = hd(f.entries_b)
+    {:ok, list, _} = live(conn, "/admin/events/#{f.event.id}/rounds/#{f.round.id}/group-support")
+    assert has_element?(list, "a[href='#{path(f)}']", "1A")
+    {:ok, view, html} = live(conn, path(f))
+    refute html =~ other.id
+    refute html =~ f.rule.id
+    refute html =~ Repo.get!(Competition.Player, other.player_id).surname
+    current = active(f, :primary_scorer)
+
+    render_submit(view, "handover", %{
+      "assignment" => current.id,
+      "replacement" => other.id,
+      "group_id" => f.group_b.id
+    })
+
+    assert active(f, :primary_scorer).id == current.id
+    {:ok, _, denied} = live(conn, String.replace(path(f), f.event.id, Ecto.UUID.generate()))
+    assert denied =~ "Group support is unavailable"
+  end
+
+  test "registration staff and revoked operators cannot read or change roles", %{conn: conn, f: f} do
+    {:ok, view, _} = live(conn, path(f))
+    Staff.role!(f, "event_admin", "revoked")
+    assert handover(view, :primary_scorer, List.last(f.entries)) =~ "Group support is unavailable"
+    refute has_element?(view, "#primary_scorer")
+    assert active(f, :primary_scorer).assignment_version == 1
+    Staff.role!(f, "registration_staff", "active")
+    {:ok, _, html} = live(conn, path(f))
+    assert html =~ "Group support is unavailable"
+  end
+
+  defp handover(view, role, entry),
+    do: view |> form("##{role} form", replacement: entry.id) |> render_submit()
+
+  defp active(f, role),
+    do:
+      Repo.get_by!(GroupRoleAssignment, playing_group_id: f.group.id, role: role, state: :active)
+
+  defp results(f) do
+    import Ecto.Query
+    Repo.all(from h in Scoring.HoleResult, where: h.round_id == ^f.round.id, order_by: h.id)
+  end
+
+  defp path(f),
+    do: "/admin/events/#{f.event.id}/rounds/#{f.round.id}/groups/#{f.group.id}/support"
+end

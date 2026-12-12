@@ -118,3 +118,15 @@ body {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+
+#group-support button:active {
+  background-color: var(--color-base-content);
+  color: var(--color-base-100);
+}
+
+#group-support button:disabled {
+  background-color: var(--color-base-200);
+  color: var(--color-base-content);
+  border-style: dashed;
+  cursor: wait;
+}

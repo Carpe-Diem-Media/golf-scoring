@@ -1,0 +1,161 @@
+defmodule GolfScoringWeb.Admin.GroupSupportLive do
+  use GolfScoringWeb, :live_view
+  alias GolfScoring.Competition.Services.HandoverGroupRole
+  alias GolfScoring.Scoring.Services.GroupSupport
+
+  @impl true
+  def mount(%{"event_id" => event, "round_id" => round} = params, _, socket) do
+    {:ok,
+     socket
+     |> assign(
+       staff: socket.assigns.current_staffuser,
+       event: event,
+       round: round,
+       group: if(socket.assigns.live_action == :show, do: params["group_id"]),
+       notice: nil,
+       index: ~p"/admin/events/#{event}/rounds/#{round}/group-support"
+     )
+     |> refresh()}
+  end
+
+  defp refresh(socket) do
+    a = socket.assigns
+    assign(socket, :data, GroupSupport.load(a.staff, a.event, a.round, a.group))
+  end
+
+  @impl true
+  def handle_event(
+        "handover",
+        %{"assignment" => id, "replacement" => replacement},
+        %{assigns: %{data: %{members: members}} = a} = socket
+      )
+      when is_binary(id) do
+    result =
+      with %{role: role} <- Enum.find(members, &(&1.assignment == id)),
+           true <- Enum.any?(a.data.options, fn {_, value} -> value == replacement end) do
+        HandoverGroupRole.run(a.staff, a.event, a.round, a.group, replacement, role, id)
+      else
+        _ -> {:error, :invalid_selection}
+      end
+
+    notice =
+      case result do
+        {:ok, _} ->
+          "Role handed over. The previous assignment is no longer valid."
+
+        {:error, :stale_assignment} ->
+          "The role changed. Review the current holder before trying again."
+
+        _ ->
+          "No change made. Check the round and the replacement player."
+      end
+
+    {:noreply, socket |> assign(:notice, notice) |> refresh()}
+  end
+
+  def handle_event(_, _, socket), do: {:noreply, socket |> assign(:notice, nil) |> refresh()}
+
+  @impl true
+  def render(assigns) do
+    ~H"""
+    <Layouts.app flash={@flash} current_scope={%{staff: @staff}}>
+      <AppShell.staff
+        flash={@flash}
+        current_staff_user={@staff}
+        event_id={@event}
+        round_id={@round}
+        current_path={@index}
+        page_title="Group support"
+      >
+        <div
+          id="group-support"
+          class="max-w-3xl space-y-5 [overflow-wrap:anywhere] [&_.label]:text-base-content"
+        >
+          <p :if={!@data} role="alert">Group support is unavailable.</p>
+          <ul :if={is_list(@data)} class="divide-y divide-base-300">
+            <li :if={@data == []}>No groups available.</li>
+            <li :for={g <- @data}>
+              <.link
+                navigate={~p"/admin/events/#{@event}/rounds/#{@round}/groups/#{g.id}/support"}
+                class="block py-4 underline underline-offset-4 focus-visible:outline-2"
+              >
+                {g.start} · Group {String.slice(g.id, 0, 8)}
+                <span class="block text-sm">{Phoenix.Naming.humanize(g.state)}</span>
+              </.link>
+            </li>
+          </ul>
+          <div :if={is_map(@data)} class="space-y-5">
+            <.link
+              navigate={@index}
+              class="inline-block underline underline-offset-4 focus-visible:outline-2"
+            >All groups</.link>
+            <section class="space-y-2">
+              <h2 id="group-start" class="text-xl font-semibold">
+                {@data.start} · Group {String.slice(@data.id, 0, 8)}
+              </h2>
+              <p>
+                {Phoenix.Naming.humanize(@data.state)} · {Phoenix.Naming.humanize(@data.round_state)}
+              </p>
+              <p id="last-receipt">
+                Last accepted:
+                <%= if @data.receipt do %>
+                  Hole {@data.receipt.hole} · revision {@data.receipt.revision}
+                <% else %>
+                  No holes submitted
+                <% end %>
+              </p>
+              <p>Group revision {@data.revision}</p>
+              <p id="blockers">
+                Awaiting verification: {@data.pending} · Unresolved queries: {@data.queries}
+              </p>
+              <button phx-click="refresh" class={control()}>Refresh status</button>
+            </section>
+            <p>
+              Handing over a role invalidates queued work from the old assignment. Check for unsent scores on the previous device first.
+            </p>
+            <p :if={@notice} role="status">{@notice}</p>
+            <section
+              :for={role <- [:primary_scorer, :designated_verifier]}
+              id={role}
+              class="space-y-3 border-t border-base-300 pt-5"
+            >
+              <h2 class="font-semibold">{Phoenix.Naming.humanize(role)}</h2>
+              <%= if holder = Enum.find(@data.members, &(&1.role == role)) do %>
+                <p>{holder.name} · Version {holder.version}</p>
+                <form
+                  :if={@data.options != []}
+                  phx-submit="handover"
+                  id={"handover-#{holder.assignment}"}
+                  class="max-w-md space-y-3"
+                >
+                  <input type="hidden" name="assignment" value={holder.assignment} />
+                  <.input
+                    type="select"
+                    label={"New #{Phoenix.Naming.humanize(role) |> String.downcase()}"}
+                    name="replacement"
+                    id={"replace-#{role}"}
+                    value=""
+                    prompt="Choose a player"
+                    options={@data.options}
+                    required
+                    class="block w-full min-h-11 rounded border border-current bg-base-100 px-3 focus-visible:outline-2"
+                  />
+                  <button class={control()}>Hand over {Phoenix.Naming.humanize(role)
+                  |> String.downcase()}</button>
+                </form>
+                <p :if={@data.options == []}>No eligible replacement available.</p>
+              <% else %>
+                <p>Unassigned</p>
+              <% end %>
+            </section>
+          </div>
+        </div>
+      </AppShell.staff>
+    </Layouts.app>
+    """
+  end
+
+  defp control,
+    do:
+      "min-h-11 cursor-pointer rounded border border-current px-4 py-2 font-semibold hover:bg-base-200 focus-visible:outline-2"
+end
