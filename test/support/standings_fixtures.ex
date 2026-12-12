@@ -4,6 +4,7 @@ defmodule GolfScoringWeb.StandingsFixtures do
   import Phoenix.LiveViewTest
   import Phoenix.ConnTest
   @endpoint GolfScoringWeb.Endpoint
+  @mix_env Mix.env()
   alias Ecto.Adapters.SQL.Sandbox
   alias GolfScoring.Competition
   alias GolfScoring.Repo
@@ -59,7 +60,7 @@ defmodule GolfScoringWeb.StandingsFixtures do
     rows = Repo.query!("SELECT current_database(), current_user").rows
     runner = Map.new(["CI", "GITHUB_ACTIONS", "GITHUB_REPOSITORY"], &{&1, System.get_env(&1)})
 
-    case {Mix.env(), rows, runner} do
+    case {@mix_env, rows, runner} do
       {:test, [["golf_scoring_test", "golf_scoring_test"]],
        %{"CI" => nil, "GITHUB_ACTIONS" => nil, "GITHUB_REPOSITORY" => nil}} ->
         :ok
