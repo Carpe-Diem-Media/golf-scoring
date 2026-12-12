@@ -1,5 +1,6 @@
 defmodule GolfScoringWeb.StandingsFixtures do
   @moduledoc false
+  import ExUnit.Assertions, only: [assert: 1]
   import ExUnit.Callbacks, only: [on_exit: 1]
   import Phoenix.LiveViewTest
   import Phoenix.ConnTest
@@ -8,6 +9,7 @@ defmodule GolfScoringWeb.StandingsFixtures do
   alias Ecto.Adapters.SQL.Sandbox
   alias GolfScoring.Competition
   alias GolfScoring.Repo
+  alias GolfScoring.Scoring
   alias GolfScoring.Scoring.Services.PaperRecoveryFixtures, as: Fixtures
 
   def setup_fixture(mode \\ :standard) do
@@ -165,6 +167,55 @@ defmodule GolfScoringWeb.StandingsFixtures do
 
     Fixtures.set_round_state!(f.round, :scoring_open)
     Map.put(f, :track, track)
+  end
+
+  def complete_and_certify!(f) do
+    for {group, entries} <- [{f.group, f.entries}, {f.group_b, f.entries_b}],
+        {hole, index} <- Enum.with_index(f.route) do
+      submit(f, group, entries, hole, index)
+    end
+
+    round = uuid(f.round.id)
+
+    results =
+      Repo.query!(
+        """
+        SELECT h.id::text, e.playing_group_id::text FROM hole_results h
+        JOIN scorecards c ON c.id=h.scorecard_id JOIN round_entries e ON e.id=c.round_entry_id
+        WHERE h.round_id=$1
+        """,
+        [round]
+      ).rows
+
+    assert length(results) == 72
+
+    for [id, group] <- results do
+      assert {:ok, _} =
+               Scoring.override_hole_verification(f.admin, f.event.id, f.round.id, %{
+                 hole_result_id: id,
+                 playing_group_id: group,
+                 hole_result_revision: 1,
+                 reason: "Checked signed card"
+               })
+    end
+
+    results
+  end
+
+  def submit(f, group, entries, hole, index) do
+    assert {:ok, _} =
+             Scoring.submit_group_hole(f.admin, f.event.id, f.round.id, %{
+               client_submission_id: Ecto.UUID.generate(),
+               playing_group_id: group.id,
+               round_hole_id: hole.id,
+               expected_group_score_revision: index,
+               captured_at: DateTime.utc_now(),
+               results:
+                 Enum.map(
+                   entries,
+                   &%{round_entry_id: &1.id, outcome: :holed_out, gross_strokes: 4}
+                 )
+             })
   end
 
   def uuid(id), do: Ecto.UUID.dump!(id)

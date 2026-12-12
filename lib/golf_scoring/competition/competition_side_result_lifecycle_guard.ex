@@ -1,8 +1,9 @@
 defmodule GolfScoring.Competition.CompetitionSideResultLifecycleGuard do
-  @moduledoc "Guards coordinator-owned query/correction review and pre-play exclusion; other readiness transitions remain unavailable."
+  @moduledoc "Requires locked coordinator evidence for competitive result transitions."
 
   alias GolfScoring.Competition.Services.AcceptCompetitionSideRetirement
   alias GolfScoring.Competition.Services.AcceptRoundEntryWithdrawal
+  alias GolfScoring.Competition.Services.ChangeSideResult
   alias GolfScoring.Competition.Services.ExcludeCompetitionSideBeforeHole
   alias GolfScoring.Competition.Services.RequireReviewForCorrectedScore
   alias GolfScoring.Scoring.Services.OpenScoreQuery
@@ -16,6 +17,9 @@ defmodule GolfScoring.Competition.CompetitionSideResultLifecycleGuard do
     operation = Keyword.fetch!(opts, :operation)
 
     case operation do
+      action when action in [:mark_ready_to_finalize, :finalize, :reopen] ->
+        Ash.Changeset.before_action(changeset, &ChangeSideResult.prepare(&1, action))
+
       :exclude_before_hole_internal ->
         guard_preplay_exclusion(changeset)
 
@@ -188,11 +192,6 @@ defmodule GolfScoring.Competition.CompetitionSideResultLifecycleGuard do
   defp transition_message(:mark_review_required),
     do: "#{@future_dependency_message} for mark_review_required"
 
-  defp transition_message(:mark_ready_to_finalize),
-    do: "#{@future_dependency_message} for mark_ready_to_finalize"
-
-  defp transition_message(:finalize), do: "#{@future_dependency_message} for finalize"
-  defp transition_message(:reopen), do: "#{@future_dependency_message} for reopen"
   defp transition_message(:exclude), do: "#{@future_dependency_message} for exclude"
 
   defp transition_message(:exclude_before_hole_internal),

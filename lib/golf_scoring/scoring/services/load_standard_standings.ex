@@ -95,8 +95,25 @@ defmodule GolfScoring.Scoring.Services.LoadStandardStandings do
     with {:ok, standard, mystery} <- locked_tracks(event_id, round_id),
          {:ok, sides} <- load_sides(round, standard.round_competition_id),
          {:ok, mapping} <- load_mapping(event, round),
-         {:ok, projections} <- project_sides(sides, event_id, round_id),
-         {:ok, rows} <- Leaderboard.project(standard, projections, mapping),
+         {:ok, projections} <- project_sides(sides, event_id, round_id) do
+      project_tracks(standard, mystery, projections, mapping)
+    end
+  end
+
+  @doc "Derives both tracks for the one locked primary competition Side inside a writer."
+  def locked_side(event_id, round_id, side, state) do
+    with {:ok, standard, mystery} <- locked_tracks(event_id, round_id),
+         true <- standard.round_competition_id == side.round_competition_id,
+         {:ok, mapping} <- load_mapping(Ecto.UUID.dump!(event_id), Ecto.UUID.dump!(round_id)),
+         {:ok, points} <- LoadSideHolePoints.run_locked(event_id, round_id, side.id),
+         {:ok, holes} <- LoadStandardSideHoles.project(points) do
+      projection = %{side_id: side.id, side_result: %{state: state}, holes: holes}
+      project_tracks(standard, mystery, [projection], mapping)
+    end
+  end
+
+  defp project_tracks(standard, mystery, projections, mapping) do
+    with {:ok, rows} <- Leaderboard.project(standard, projections, mapping),
          {rules, reveals} <- mystery_evidence(mystery),
          {:ok, result} <-
            Leaderboard.project_mystery(mystery, projections, mapping, rules, reveals) do

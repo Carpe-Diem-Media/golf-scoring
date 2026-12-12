@@ -92,34 +92,8 @@ defmodule GolfScoring.Scoring.Services.FinalizationReadinessTest do
   test "recomputes tied tracks, certification, eligibility and policies after a clear report", %{
     fixture: f
   } do
-    for {group, entries} <- [{f.group, f.entries}, {f.group_b, f.entries_b}],
-        {hole, index} <- Enum.with_index(f.route) do
-      submit(f, group, entries, hole, index)
-    end
-
+    results = complete_and_certify!(f)
     round = uuid(f.round.id)
-
-    results =
-      Repo.query!(
-        """
-        SELECT h.id::text, e.playing_group_id::text FROM hole_results h
-        JOIN scorecards c ON c.id=h.scorecard_id JOIN round_entries e ON e.id=c.round_entry_id
-        WHERE h.round_id=$1
-        """,
-        [round]
-      ).rows
-
-    assert length(results) == 72
-
-    for [id, group] <- results do
-      assert {:ok, _} =
-               Scoring.override_hole_verification(f.admin, f.event.id, f.round.id, %{
-                 hole_result_id: id,
-                 playing_group_id: group,
-                 hole_result_revision: 1,
-                 reason: "Checked signed card"
-               })
-    end
 
     PaperRecoveryFixtures.set_round_state!(f.round, :scoring_closed)
 
@@ -156,20 +130,4 @@ defmodule GolfScoring.Scoring.Services.FinalizationReadinessTest do
   end
 
   defp assess(f), do: FinalizationReadiness.run(f.admin, f.event.id, f.round.id)
-
-  defp submit(f, group, entries, hole, index) do
-    assert {:ok, _} =
-             Scoring.submit_group_hole(f.admin, f.event.id, f.round.id, %{
-               client_submission_id: Ecto.UUID.generate(),
-               playing_group_id: group.id,
-               round_hole_id: hole.id,
-               expected_group_score_revision: index,
-               captured_at: DateTime.utc_now(),
-               results:
-                 Enum.map(
-                   entries,
-                   &%{round_entry_id: &1.id, outcome: :holed_out, gross_strokes: 4}
-                 )
-             })
-  end
 end

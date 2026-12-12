@@ -46,6 +46,17 @@ defmodule GolfScoring.Scoring.Services.LoadSideHolePoints do
     end
   end
 
+  @doc "Internal projection after the lifecycle writer has locked the Round, Side and scorecards."
+  def run_locked(event_id, round_id, side_id) do
+    true = Repo.in_transaction?()
+    ids = {event_id, round_id, side_id}
+
+    project_snapshot(
+      ids,
+      {Ecto.UUID.dump!(event_id), Ecto.UUID.dump!(round_id), Ecto.UUID.dump!(side_id)}
+    )
+  end
+
   defp execute(ids, dumped) do
     case Repo.transaction(fn -> read_snapshot(ids, dumped) end) do
       {:ok, result} -> result
