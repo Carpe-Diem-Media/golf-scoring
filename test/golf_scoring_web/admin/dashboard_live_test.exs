@@ -3,8 +3,106 @@ defmodule GolfScoringWeb.Admin.DashboardLiveTest do
   import Phoenix.LiveViewTest
   import GolfScoringWeb.StandingsFixtures
 
+  alias Ecto.Adapters.SQL.Sandbox
   alias GolfScoring.{Competition, Repo, Scoring, SideCompetitions}
   alias GolfScoring.Scoring.Services.PaperRecoveryFixtures, as: Fixtures
+
+  describe "round opening" do
+    setup %{conn: conn} do
+      owner =
+        Sandbox.start_owner!(Repo, shared: true, isolation: "REPEATABLE READ")
+
+      on_exit(fn -> Sandbox.stop_owner(owner) end)
+      f = Fixtures.setup_submit_fixture!(2)
+      Fixtures.configure_single_group_mystery!(f)
+      Fixtures.set_round_state!(f.round, :draft)
+      conn = authenticate(conn, f.admin.email)
+      {:ok, setup, _} = live(conn, "/admin/events/#{f.event.id}/rounds/#{f.round.id}/setup")
+      render_click(element(setup, "#save-standard-track"))
+      render_click(element(setup, "#save-mystery-track"))
+      %{conn: conn, f: f, path: "/admin?event_id=#{f.event.id}"}
+    end
+
+    test "shows a missing role, marks ready separately and opens with locked tracks", %{
+      conn: conn,
+      f: f,
+      path: path
+    } do
+      {:ok, view, _} = live(conn, path)
+      assert has_element?(view, "#mark-ready-#{f.round.id}[disabled]")
+      assert has_element?(view, "#operations-#{f.round.id}", "Group and side blockers (1)")
+      refute has_element?(view, "#open-scoring-#{f.round.id}")
+      assign_verifier(f)
+      render_click(element(view, "#refresh-operations"))
+      render_click(view, "mark_ready", %{"round_id" => Ecto.UUID.generate()})
+      assert has_element?(view, "#opening-notice", "No change made")
+      assert Repo.get!(Competition.Round, f.round.id).state == :draft
+      render_click(element(view, "#mark-ready-#{f.round.id}"))
+      assert Repo.get!(Competition.Round, f.round.id).state == :ready
+      assert has_element?(view, "#open-scoring-#{f.round.id}", "Open scoring")
+      refute has_element?(view, "#mark-ready-#{f.round.id}")
+      role!(f, "competition_manager", "active")
+      {:ok, manager, _} = live(conn, path)
+      render_click(element(manager, "#open-scoring-#{f.round.id}"))
+      {:ok, reloaded, _} = live(conn, path)
+      assert has_element?(reloaded, "#operations-#{f.round.id}", "Scoring open")
+      refute has_element?(reloaded, "#open-scoring-#{f.round.id}")
+
+      assert [["locked"], ["locked"]] =
+               Repo.query!("SELECT configuration_state FROM scoring_tracks WHERE round_id=$1", [
+                 uuid(f.round.id)
+               ]).rows
+    end
+
+    test "rechecks changed settings and staff access on stale screens", %{
+      conn: conn,
+      f: f,
+      path: path
+    } do
+      assign_verifier(f)
+      assert {:ok, _} = Competition.mark_round_ready(f.admin, f.event.id, f.round.id)
+      {:ok, view, _} = live(conn, path)
+      {:ok, stale, _} = live(conn, path)
+
+      assert {:ok, _} =
+               Competition.configure_round_competition(f.admin, f.event.id, f.round.id, %{
+                 handicap_allowance_percent: 85
+               })
+
+      render_click(element(view, "#open-scoring-#{f.round.id}"))
+      assert has_element?(view, "#open-scoring-#{f.round.id}[disabled]")
+      assert has_element?(view, "#operations-#{f.round.id}", "handicaps")
+      role!(f, "registration_staff", "active")
+      render_click(element(stale, "#open-scoring-#{f.round.id}"))
+      refute has_element?(stale, "#operations-#{f.round.id}")
+      assert Repo.get!(Competition.Round, f.round.id).state == :ready
+    end
+
+    test "a cancelled event cannot be opened from a previously ready dashboard", %{
+      conn: conn,
+      f: f,
+      path: path
+    } do
+      assign_verifier(f)
+      assert {:ok, _} = Competition.mark_round_ready(f.admin, f.event.id, f.round.id)
+      {:ok, view, _} = live(conn, path)
+      assert {:ok, _} = Competition.cancel_event(f.event, actor: f.admin)
+      render_click(element(view, "#open-scoring-#{f.round.id}"))
+      assert Repo.get!(Competition.Round, f.round.id).state == :ready
+      refute has_element?(view, "#operations-#{f.round.id}")
+    end
+  end
+
+  defp assign_verifier(f) do
+    assert {:ok, _} =
+             Competition.assign_designated_verifier(
+               f.admin,
+               f.event.id,
+               f.round.id,
+               f.group.id,
+               List.last(f.entries).id
+             )
+  end
 
   test "managers see round blockers and separate work areas", %{conn: conn} do
     %{fixture: f} = setup_fixture(:both)

@@ -79,6 +79,7 @@ defmodule GolfScoringWeb.Admin.Components do
           row={row}
           number={number}
           event={@data.selected.id}
+          mutable={@data.selected.state != :completed}
         />
       </div>
     </section>
@@ -91,6 +92,30 @@ defmodule GolfScoringWeb.Admin.Components do
       <h3 class="text-lg font-semibold">Round {@number} / {@row.course}</h3>
       <p>{Phoenix.Naming.humanize(@row.state)}</p>
       <% counts = @row.counts %>
+      <div :if={@mutable && counts && counts.opening} class="space-y-2">
+        <p :if={counts.opening != %{}} class="text-sm">
+          Before scoring can open, resolve the issues in {opening_areas(counts.opening)}. Then refresh the dashboard.
+        </p>
+        <p :if={@row.state == :ready} class="text-sm">
+          Opening scoring locks both scoring tracks and lets scorers submit scores.
+        </p>
+        <button
+          id={if @row.state == :draft, do: "mark-ready-#{@row.id}", else: "open-scoring-#{@row.id}"}
+          type="button"
+          phx-click={if @row.state == :draft, do: "mark_ready", else: "open_scoring"}
+          phx-value-round_id={@row.id}
+          phx-disable-with="Checking…"
+          aria-label={
+            if @row.state == :draft,
+              do: "Mark ready for round #{@number}",
+              else: "Open scoring for round #{@number}"
+          }
+          disabled={counts.opening != %{}}
+          class="min-h-11 rounded border border-current px-4 font-semibold enabled:hover:bg-base-200 focus-visible:outline-2"
+        >
+          {if @row.state == :draft, do: "Mark ready", else: "Open scoring"}
+        </button>
+      </div>
       <dl :if={counts} class="divide-y divide-base-300 border-y border-base-300 tabular-nums">
         <.area label="Registration" path={~p"/admin/events/#{@event}/rounds/#{@row.id}/registration"}>
           {counts.registration[:checked_in] || 0} checked in, {counts.registration[:expected] || 0} awaiting check-in, {counts.registration[
@@ -98,6 +123,9 @@ defmodule GolfScoringWeb.Admin.Components do
           ] || 0} no-shows, {counts.registration[:withdrawn_before_start] || 0} withdrawn, {counts.registration[
             :replaced_before_start
           ] || 0} replaced
+          <p :if={counts.opening && counts.opening[:registration]}>
+            Registration blockers ({counts.opening.registration}). Check the starting players.
+          </p>
         </.area>
         <.area
           :if={counts.opening}
@@ -105,6 +133,7 @@ defmodule GolfScoringWeb.Admin.Components do
           path={~p"/admin/events/#{@event}/rounds/#{@row.id}/setup"}
         >
           Setup blockers ({counts.opening[:setup] || 0})
+          <p :if={counts.opening[:setup]}>Check the route, tees, handicaps and scoring tracks.</p>
         </.area>
         <.area
           :if={counts.opening}
@@ -112,6 +141,9 @@ defmodule GolfScoringWeb.Admin.Components do
           path={~p"/admin/events/#{@event}/rounds/#{@row.id}/groups"}
         >
           Group and side blockers ({counts.opening[:groups] || 0})
+          <p :if={counts.opening[:groups]}>
+            Check group starts, partnerships, scorers and verifiers.
+          </p>
         </.area>
         <.area
           label="Scoring support"
@@ -143,6 +175,12 @@ defmodule GolfScoringWeb.Admin.Components do
       </dl>
     </article>
     """
+  end
+
+  defp opening_areas(counts) do
+    [registration: "Registration", setup: "Round setup", groups: "Groups and roles"]
+    |> Enum.filter(fn {area, _} -> Map.has_key?(counts, area) end)
+    |> Enum.map_join(", ", &elem(&1, 1))
   end
 
   defp area(assigns) do

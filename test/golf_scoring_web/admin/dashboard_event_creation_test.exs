@@ -137,6 +137,8 @@ defmodule GolfScoringWeb.Admin.DashboardEventCreationTest do
       |> follow_redirect(conn, "/admin?event_id=#{event_id}")
 
     assert has_element?(returned, "#operations-#{round.id}", name)
+    assert has_element?(returned, "#operations-#{round.id}", "Registration blockers (1)")
+    assert has_element?(returned, "#mark-ready-#{round.id}[disabled]")
   end
 
   test "a course archived after loading the dashboard cannot be used", %{conn: conn} do

@@ -39,6 +39,7 @@ defmodule GolfScoringWeb.Admin.DashboardLive do
     assign(socket,
       data: data,
       course_id: nil,
+      opening_notice: nil,
       requested: requested,
       event_id: if(data.selected && data.selected.admin?, do: data.selected.id)
     )
@@ -46,6 +47,28 @@ defmodule GolfScoringWeb.Admin.DashboardLive do
 
   @impl true
   def handle_event("refresh", _, socket), do: {:noreply, load(socket, socket.assigns.requested)}
+
+  def handle_event(action, params, socket) when action in ["mark_ready", "open_scoring"] do
+    %{data: data, current_staff_user: staff} = socket.assigns
+    round_id = params["round_id"]
+
+    result =
+      case Enum.find(data.rounds, &(&1.id == round_id)) do
+        %{state: :draft} when action == "mark_ready" ->
+          Competition.mark_round_ready(staff, data.selected.id, round_id)
+
+        %{state: :ready} when action == "open_scoring" ->
+          Competition.open_round(staff, data.selected.id, round_id)
+
+        _ ->
+          {:error, :unavailable}
+      end
+
+    {:noreply,
+     socket
+     |> load(if(data.selected, do: data.selected.id, else: socket.assigns.requested))
+     |> assign(:opening_notice, opening_notice(result))}
+  end
 
   def handle_event("create_round", params, socket) do
     %{event_id: event_id, current_staff_user: staff, data: data} = socket.assigns
@@ -101,6 +124,7 @@ defmodule GolfScoringWeb.Admin.DashboardLive do
         breadcrumbs={[%{label: "Dashboard"}]}
       >
         <section id="admin-dashboard" class="space-y-6">
+          <p :if={@opening_notice} role="status" id="opening-notice">{@opening_notice}</p>
           <Components.operations data={@data} requested={@requested} course_id={@course_id} />
           <div class="max-w-3xl border-t border-base-300 pt-6">
             <h2 class="text-lg font-semibold">Event creation</h2>
@@ -141,6 +165,16 @@ defmodule GolfScoringWeb.Admin.DashboardLive do
     </Layouts.app>
     """
   end
+
+  defp opening_notice({:ok, %{round: %{state: :ready}}}),
+    do: "Round ready. Scoring is still closed."
+
+  defp opening_notice({:ok, %{round: %{state: :scoring_open}}}), do: "Scoring is open."
+
+  defp opening_notice({:error, {:round_opening_blocked, _, _}}),
+    do: "The round has blockers. Review the updated checks below."
+
+  defp opening_notice(_), do: "No change made. Check your access and the current round status."
 
   defp can_create_event?(%StaffUser{status: :active, system_admin: true}), do: true
   defp can_create_event?(_), do: false
