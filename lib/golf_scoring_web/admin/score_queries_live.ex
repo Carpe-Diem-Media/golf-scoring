@@ -25,6 +25,58 @@ defmodule GolfScoringWeb.Admin.ScoreQueriesLive do
   end
 
   @impl true
+  def handle_event("find_scores", params, socket) do
+    socket = socket |> refresh() |> assign(:message, nil)
+    assigns = socket.assigns
+
+    with true <- assigns.available?,
+         {:ok, hole} <- parse_score(params["hole"]),
+         [_ | _] = scores <-
+           Scoring.list_query_scores(assigns.staff, assigns.event_id, assigns.round_id, hole) do
+      {:noreply, assign(socket, lookup: %{hole: hole, scores: scores})}
+    else
+      false ->
+        {:noreply, socket}
+
+      :error ->
+        {:noreply, assign(socket, :message, "Enter a positive hole number.")}
+
+      [] ->
+        {:noreply, assign(socket, :message, "No scores are available for review on this hole.")}
+    end
+  end
+
+  def handle_event(
+        "open_query",
+        params,
+        %{assigns: %{lookup: %{scores: scores}} = assigns} = socket
+      ) do
+    result = Enum.find(scores, &(result_key(&1) == params["result"]))
+    reason = params["reason"]
+
+    cond do
+      is_nil(result) ->
+        {:noreply, assign(socket, :message, "Choose a recorded score.")}
+
+      not valid_reason?(reason) ->
+        {:noreply, assign(socket, :message, validation_message(reason))}
+
+      true ->
+        command = %{
+          hole_result_id: result.id,
+          expected_revision: result.revision,
+          reason: String.trim(reason)
+        }
+
+        response =
+          Scoring.query_hole_result(assigns.staff, assigns.event_id, assigns.round_id, command)
+
+        {:noreply, socket |> assign(:message, opening_message(response)) |> refresh()}
+    end
+  end
+
+  def handle_event("open_query", _, socket), do: {:noreply, refresh(socket)}
+
   def handle_event("toggle_blockers", _, socket) do
     {:noreply, socket |> update(:blockers_only, &(!&1)) |> assign(:message, nil) |> refresh()}
   end
@@ -47,6 +99,7 @@ defmodule GolfScoringWeb.Admin.ScoreQueriesLive do
 
         {:noreply,
          socket
+         |> assign(:lookup, nil)
          |> assign(:selection, selection)
          |> assign(:message, nil)
          |> assign(:reason_form, to_form(%{"reason" => ""}, as: :decision))}
@@ -124,6 +177,20 @@ defmodule GolfScoringWeb.Admin.ScoreQueriesLive do
 
   def handle_event("confirm_decision", _params, socket),
     do: {:noreply, assign(socket, :selection, nil)}
+
+  defp result_key(score), do: "#{score.id}:#{score.revision}"
+
+  defp opening_message({:ok, %{notification: :ok}}), do: "Query opened."
+  defp opening_message({:ok, _}), do: "Query opened. Notification delivery failed."
+
+  defp opening_message({:error, :stale_revision}),
+    do: "The score changed. Find the current score and try again."
+
+  defp opening_message({:error, :unresolved_score_query}),
+    do: "This score is already under review."
+
+  defp opening_message({:error, _}),
+    do: "Could not open the query. Check the scorecard and round status."
 
   defp decide(socket, decision, command) do
     case decision do
@@ -220,7 +287,7 @@ defmodule GolfScoringWeb.Admin.ScoreQueriesLive do
       is_binary(reason) and byte_size(reason) <= 4096 and String.valid?(reason) and
         String.trim(reason) != ""
 
-  defp refresh(socket), do: load(socket, [], true)
+  defp refresh(socket), do: socket |> assign(:lookup, nil) |> load([], true)
 
   defp load(socket, opts, reset?) do
     result =
@@ -278,6 +345,7 @@ defmodule GolfScoringWeb.Admin.ScoreQueriesLive do
     |> assign(:empty?, true)
     |> assign(:loaded, %{})
     |> assign(:selection, nil)
+    |> assign(:lookup, nil)
     |> assign(:message, nil)
     |> assign(:reason_form, to_form(%{"reason" => ""}, as: :decision))
     |> stream(:queries, [], reset: true)
@@ -325,6 +393,75 @@ defmodule GolfScoringWeb.Admin.ScoreQueriesLive do
               >Refresh</button>
             </div>
           </div>
+          <section
+            :if={!@selection}
+            aria-labelledby="new-query-heading"
+            class="space-y-3 border-y border-base-300 py-4 [&_.label]:text-base-content"
+          >
+            <h2 id="new-query-heading" class="font-semibold">Open a score query</h2>
+            <.form
+              :if={!@lookup}
+              for={%{}}
+              id="find-scores"
+              phx-submit="find_scores"
+              class="flex flex-wrap items-end gap-3"
+            >
+              <.input
+                name="hole"
+                id="query-hole"
+                value={nil}
+                type="number"
+                label="Hole number"
+                min="1"
+                required
+                class="w-full max-w-44 rounded-lg border border-base-content bg-base-100 px-3 py-2 focus-visible:outline-2 focus-visible:outline-offset-2"
+              />
+              <button
+                type="submit"
+                phx-disable-with="Finding scores…"
+                class="min-h-11 rounded-lg border border-base-content px-4 py-2 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2"
+              >Find scores</button>
+            </.form>
+            <.form :if={@lookup} for={%{}} id="open-query" phx-submit="open_query" class="space-y-3">
+              <fieldset>
+                <legend class="font-semibold">Recorded scores for hole {@lookup.hole}</legend>
+                <label
+                  :for={result <- @lookup.scores}
+                  class="flex min-h-11 cursor-pointer items-center gap-3 py-2 [overflow-wrap:anywhere]"
+                >
+                  <input
+                    type="radio"
+                    name="result"
+                    value={result_key(result)}
+                    required
+                    class="size-5 shrink-0 accent-base-content focus-visible:outline-2 focus-visible:outline-offset-2"
+                  />
+                  <span class="text-balance">{result.player_name} (group {result.group}), {score(
+                    result
+                  )}, revision {result.revision}</span>
+                </label>
+              </fieldset>
+              <.input
+                name="reason"
+                id="query-reason"
+                value={nil}
+                type="textarea"
+                label="Query reason"
+                required
+                class="w-full rounded-lg border border-base-content bg-base-100 px-3 py-2 focus-visible:outline-2 focus-visible:outline-offset-2"
+              />
+              <button
+                type="submit"
+                phx-disable-with="Opening…"
+                class="min-h-11 rounded-lg border border-base-content px-4 py-2 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2"
+              >Open query</button>
+              <button
+                type="button"
+                phx-click="refresh"
+                class="min-h-11 px-4 py-2 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
+              >Cancel</button>
+            </.form>
+          </section>
           <p :if={@message} id="decision-message" role="status">{@message}</p>
           <section
             :if={@selection}

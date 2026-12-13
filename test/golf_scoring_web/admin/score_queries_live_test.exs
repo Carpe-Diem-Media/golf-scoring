@@ -16,6 +16,96 @@ defmodule GolfScoringWeb.Admin.ScoreQueriesLiveTest do
     :ok
   end
 
+  test "same-name partners with identical scores stay distinct through resolution", %{conn: conn} do
+    f = fixture!()
+    [first, second] = f.entries
+
+    for entry <- f.entries do
+      Repo.query!("UPDATE players SET first_name='Alex', surname='Smith' WHERE id=$1", [
+        uuid(entry.player_id)
+      ])
+    end
+
+    {:ok, view, _} = live(authenticate(conn, f.admin.email), path(f))
+    view |> form("#find-scores", hole: f.start_hole.display_hole_number) |> render_submit()
+    label = fn entry -> "Alex Smith (#{String.slice(entry.id, 0, 8)})" end
+    assert has_element?(view, "#open-query label", label.(first))
+
+    [[result]] =
+      Repo.query!(
+        "SELECT hr.id::text FROM hole_results hr JOIN scorecards c ON c.id = hr.scorecard_id WHERE c.round_entry_id = $1",
+        [uuid(second.id)]
+      ).rows
+
+    key = result <> ":1"
+    assert has_element?(view, "#open-query label:has(input[value='#{key}'])", label.(second))
+    view |> form("#open-query", result: key, reason: "Check second card") |> render_submit()
+    assert has_element?(view, "#score-queries li", label.(second))
+    view |> element("button[phx-value-decision=resolve]") |> render_click()
+    assert has_element?(view, "section[aria-labelledby=decision-heading]", label.(second))
+    view |> form("#decision-form", decision: %{reason: "Card checked"}) |> render_submit()
+    assert has_element?(view, "#score-queries li", "Resolved")
+
+    assert [[^result]] =
+             Repo.query!(
+               "SELECT hole_result_id::text FROM score_queries WHERE round_id=$1 AND status='resolved'",
+               [uuid(f.round.id)]
+             ).rows
+  end
+
+  test "staff open a recorded score once, with a reason and the displayed revision", %{conn: conn} do
+    f = fixture!()
+    {id, _} = hd(f.holes)
+    conn = authenticate(conn, f.admin.email)
+    {:ok, view, _} = live(conn, path(f))
+    {:ok, other, _} = live(conn, path(f))
+
+    assert view |> form("#find-scores", hole: 99) |> render_submit() =~ "No scores are available"
+    refute has_element?(view, "#open-query")
+
+    for page <- [view, other] do
+      page |> form("#find-scores", hole: f.start_hole.display_hole_number) |> render_submit()
+      assert has_element?(page, "#open-query label", "4 strokes, revision 1")
+    end
+
+    submit = fn page, reason ->
+      page |> form("#open-query", result: id <> ":1", reason: reason) |> render_submit()
+    end
+
+    assert submit.(view, "  ") =~ "Enter a reason"
+    assert submit.(view, "Check the card") =~ "Query opened"
+    assert has_element?(view, "#score-queries li", "Check the card")
+    assert submit.(other, "Duplicate") =~ "already under review"
+    assert length(query_ids(render(other))) == 1
+  end
+
+  test "a stale score or revoked staff role prevents opening a query", %{conn: conn} do
+    f = fixture!()
+    {id, _} = hd(f.holes)
+    {:ok, view, _} = live(authenticate(conn, f.admin.email), path(f))
+
+    find = fn ->
+      view |> form("#find-scores", hole: f.start_hole.display_hole_number) |> render_submit()
+    end
+
+    submit = fn rev ->
+      view |> form("#open-query", result: id <> rev, reason: "Check card") |> render_submit()
+    end
+
+    find.()
+    Repo.query!("UPDATE hole_results SET revision = 2 WHERE id = $1", [uuid(id)])
+    assert submit.(":1") =~ "score changed"
+    find.()
+    role!(f, "event_admin", "revoked")
+    assert submit.(":2") =~ "Score queries are unavailable"
+    refute has_element?(view, "#open-query")
+
+    assert [[0]] =
+             Repo.query!("SELECT count(*) FROM score_queries WHERE round_id = $1", [
+               uuid(f.round.id)
+             ]).rows
+  end
+
   test "authorized roles see an empty queue and support is denied", %{conn: conn} do
     f = fixture!()
     conn = authenticate(conn, f.admin.email)
@@ -24,12 +114,23 @@ defmodule GolfScoringWeb.Admin.ScoreQueriesLiveTest do
       role!(f, role, "active")
       {:ok, view, _} = live(conn, path(f))
       assert has_element?(view, "#queries-empty")
+      view |> form("#find-scores", hole: f.start_hole.display_hole_number) |> render_submit()
+      assert has_element?(view, "#open-query")
     end
 
     role!(f, "scoring_support", "active")
     {:ok, view, html} = live(conn, path(f))
     assert has_element?(view, "#queries-unavailable")
     refute has_element?(view, "#query-blockers")
+    refute has_element?(view, "#find-scores")
+
+    assert Scoring.list_query_scores(
+             f.admin,
+             f.event.id,
+             f.round.id,
+             f.start_hole.display_hole_number
+           ) == []
+
     refute html =~ "original private reason"
   end
 

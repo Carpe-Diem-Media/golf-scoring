@@ -2,8 +2,26 @@ defmodule GolfScoring.Scoring.Services.LoadStaffScoreQueryReview do
   @moduledoc false
 
   alias GolfScoring.Accounts.StaffUser
+  alias GolfScoring.Competition.EntryNames
+  alias GolfScoring.Competition.StartingPositionLabel
   alias GolfScoring.Repo
   alias GolfScoring.Scoring.ScoreQuery
+
+  @scope """
+  WHERE r.id = $3::uuid AND r.event_id = $2::uuid
+    AND EXISTS (SELECT 1 FROM event_staff_assignments a
+                WHERE a.staff_user_id = staff.id AND a.event_id = r.event_id
+                  AND a.status = 'active' AND a.role IN ('event_admin', 'competition_manager'))
+  """
+
+  # Count names across the round, even when only one of the players has a query on this page.
+  @roster """
+  SELECT e.id, e.playing_group_id, p.first_name || ' ' || p.surname AS player_name,
+         CASE WHEN count(*) OVER (PARTITION BY p.first_name || ' ' || p.surname) > 1
+              THEN e.id::text END AS duplicate_entry_id
+  FROM round_entries e JOIN players p ON p.id = e.player_id
+  WHERE e.round_id = $3::uuid
+  """
 
   @sql """
   SELECT (SELECT count(*) FROM score_queries blocked
@@ -12,7 +30,7 @@ defmodule GolfScoring.Scoring.Services.LoadStaffScoreQueryReview do
          page.current_revision, page.verification_status, page.historical_status,
          page.resolution_reason, page.resolved_at, page.resolved_by_staff_user_id::text,
          page.resolved_by_round_entry_id::text, page.hole_result_id::text,
-         page.scorecard_id::text, page.inserted_at, page.player_name, page.playing_group_id::text,
+         page.scorecard_id::text, page.inserted_at, page.player_name, page.duplicate_entry_id, page.playing_group_id::text,
          page.display_hole_number, page.play_order, page.current_outcome, page.current_gross_strokes,
          page.original_gross_strokes, page.new_gross_strokes
   FROM rounds r
@@ -25,7 +43,7 @@ defmodule GolfScoring.Scoring.Services.LoadStaffScoreQueryReview do
             ORDER BY old.hole_result_revision DESC LIMIT 1) AS historical_status,
            q.resolution_reason, q.resolved_at, q.resolved_by_staff_user_id,
            q.resolved_by_round_entry_id, q.hole_result_id, q.scorecard_id, q.inserted_at,
-           player.first_name || ' ' || player.surname AS player_name, entry.playing_group_id,
+           entry.player_name, entry.duplicate_entry_id, entry.playing_group_id,
            hole.display_hole_number, hole.play_order, hr.outcome AS current_outcome,
            hr.gross_strokes AS current_gross_strokes,
            revision.original_gross_strokes, revision.new_gross_strokes
@@ -39,18 +57,14 @@ defmodule GolfScoring.Scoring.Services.LoadStaffScoreQueryReview do
     ) q
     JOIN hole_results hr ON hr.id = q.hole_result_id AND hr.round_id = r.id
     JOIN scorecards card ON card.id = hr.scorecard_id AND card.id = q.scorecard_id AND card.round_id = r.id
-    JOIN round_entries entry ON entry.id = card.round_entry_id AND entry.round_id = r.id
-    JOIN players player ON player.id = entry.player_id
+    JOIN (#{@roster}) entry ON entry.id = card.round_entry_id
     JOIN round_holes hole ON hole.id = hr.round_hole_id AND hole.round_id = r.id
     LEFT JOIN score_revisions revision ON revision.source_query_id = q.id AND revision.hole_result_id = hr.id
       AND revision.original_revision = q.hole_result_revision
     LEFT JOIN score_verifications current_v ON current_v.hole_result_id = hr.id
       AND current_v.hole_result_revision = hr.revision
   ) page ON true
-  WHERE r.id = $3::uuid AND r.event_id = $2::uuid
-    AND EXISTS (SELECT 1 FROM event_staff_assignments a
-                WHERE a.staff_user_id = staff.id AND a.event_id = r.event_id
-                  AND a.status = 'active' AND a.role IN ('event_admin', 'competition_manager'))
+  #{@scope}
   ORDER BY page.inserted_at DESC, page.id DESC
   """
 
@@ -83,6 +97,49 @@ defmodule GolfScoring.Scoring.Services.LoadStaffScoreQueryReview do
   end
 
   def run(_, _, _, _), do: {:error, :invalid_input}
+
+  def scores(%StaffUser{id: staff}, event, round, hole)
+      when is_integer(hole) and hole in 1..2_147_483_647 do
+    with {:ok, staff} <- Ecto.UUID.dump(staff),
+         {:ok, event} <- Ecto.UUID.dump(event),
+         {:ok, round} <- Ecto.UUID.dump(round) do
+      rows =
+        Repo.query!(
+          """
+          SELECT hr.id::text, hr.revision, e.player_name, e.duplicate_entry_id,
+                 start.display_hole_number, g.starting_position, hr.outcome, hr.gross_strokes
+          FROM rounds r
+          JOIN staff_users staff ON staff.id = $1::uuid AND staff.status = 'active'
+          JOIN round_holes h ON h.round_id = r.id AND h.display_hole_number = $4
+          JOIN hole_results hr ON hr.round_id = r.id AND hr.round_hole_id = h.id
+          JOIN scorecards c ON c.round_id = r.id AND c.id = hr.scorecard_id
+          JOIN (#{@roster}) e ON e.id = c.round_entry_id
+          JOIN playing_groups g ON g.round_id = r.id AND g.id = e.playing_group_id
+          JOIN round_holes start ON start.round_id = r.id AND start.id = g.starting_round_hole_id
+          #{@scope}
+            AND r.state IN ('scoring_open', 'scoring_closed')
+            AND c.state IN ('in_progress', 'complete')
+          ORDER BY e.player_name, start.display_hole_number, g.starting_position, e.id
+          """,
+          [staff, event, round, hole]
+        ).rows
+
+      for [id, revision, name, duplicate_entry_id, first, position, outcome, gross] <- rows do
+        %{
+          id: id,
+          revision: revision,
+          player_name: EntryNames.label(name, duplicate_entry_id),
+          group: StartingPositionLabel.format(first, position),
+          current_outcome: String.to_existing_atom(outcome),
+          current_gross_strokes: gross
+        }
+      end
+    else
+      _ -> []
+    end
+  end
+
+  def scores(_, _, _, _), do: []
 
   defp options(opts) when is_list(opts) do
     if Keyword.keyword?(opts) and Keyword.keys(opts) -- [:limit, :cursor, :blockers_only] == [] and
@@ -151,6 +208,7 @@ defmodule GolfScoring.Scoring.Services.LoadStaffScoreQueryReview do
          scorecard_id,
          inserted_at,
          player_name,
+         duplicate_entry_id,
          playing_group_id,
          display_hole_number,
          play_order,
@@ -176,7 +234,7 @@ defmodule GolfScoring.Scoring.Services.LoadStaffScoreQueryReview do
       resolved_by_staff_user_id: staff_id,
       resolved_by_round_entry_id: entry_id,
       inserted_at: inserted_at,
-      player_name: player_name,
+      player_name: EntryNames.label(player_name, duplicate_entry_id),
       playing_group_id: playing_group_id,
       display_hole_number: display_hole_number,
       play_order: play_order,
