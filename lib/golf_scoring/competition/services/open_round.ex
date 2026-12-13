@@ -32,6 +32,9 @@ defmodule GolfScoring.Competition.Services.OpenRound do
     %{blockers: blockers} = round.id |> load_facts(round.event_id) |> RoundOpening.evaluate()
 
     Enum.frequencies_by(blockers, fn
+      :no_starters -> :registration
+      {:competition, :missing_or_duplicate} -> :groups
+      item when is_tuple(item) and elem(item, 0) == :entry -> :registration
       item when is_tuple(item) and elem(item, 0) in [:group, :role, :side] -> :groups
       _ -> :setup
     end)
@@ -74,8 +77,9 @@ defmodule GolfScoring.Competition.Services.OpenRound do
   defp round_topic(round_id), do: "round:#{round_id}"
 
   defp execute_locked(actor_id, event_id, round_id, operation) do
-    with {:ok, _} <- EventAuthorityLock.lock_scope!(event_id, [actor_id]),
+    with {:ok, scope} <- EventAuthorityLock.lock_scope!(event_id, [actor_id]),
          :ok <- authorize(actor_id, event_id),
+         :ok <- check_event(scope.event.state),
          {:ok, %{acquired: [%{row: round}]}} <- LockProtocol.acquire!(round: [round_id]),
          :ok <- check_round(round, event_id, operation),
          :ok <- lock_children(round_id),
@@ -133,6 +137,9 @@ defmodule GolfScoring.Competition.Services.OpenRound do
       do: :ok,
       else: {:error, :forbidden}
   end
+
+  defp check_event(state) when state in ["draft", "published", "live"], do: :ok
+  defp check_event(_), do: {:error, :event_unavailable}
 
   defp check_round(%{event_id: event_id, state: state}, event_id, operation) do
     required = if operation == :mark_round_ready, do: "draft", else: "ready"
