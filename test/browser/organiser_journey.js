@@ -1,0 +1,255 @@
+import { chromium, expect } from "@playwright/test";
+import { randomUUID } from "node:crypto";
+
+const browser = await chromium.launch();
+const staff = await browser.newPage();
+staff.setDefaultTimeout(8000);
+const course = "Pilot Links " + randomUUID().slice(0, 8);
+const players = ["Ali", "Bea", "Cam", "Dan", "Eve", "Fay", "Gus", "Han"];
+const holes = Array.from({ length: 18 }, (_, i) => i + 1);
+const field = (name) => staff.locator('[name="' + name + '"]');
+const click = (selector) => staff.locator(selector).click();
+const dashboard = async () => {
+  await click("#staff-nav-dashboard");
+  await staff.waitForSelector(".phx-connected #event-operations");
+};
+const area = async (name) => {
+  await staff.locator("#event-operations article").getByRole("link", { name, exact: true }).click();
+};
+
+async function createEvent() {
+  await staff.goto(process.env.PILOT_BASE + "/admin/sign-in");
+  await staff.waitForSelector(".phx-connected #staffuser-password-sign-in-with-password");
+  await field("staffuser[email]").fill(process.env.PILOT_EMAIL);
+  await field("staffuser[password]").fill(process.env.PILOT_PASSWORD);
+  await click("#staffuser-password-sign-in-with-password [type=submit]");
+  await click(".phx-connected #create-event-button");
+  await click("#last-created-event a");
+  await field("course[name]").fill(course);
+  await field("course[location]").fill("Cape Town");
+  await click("#course-create-button");
+  for (const hole of holes) {
+    await field("hole[hole_number]").fill(String(hole));
+    await click("#course-hole-save-button");
+    await expect(staff.locator("#course-hole-list li")).toHaveCount(hole);
+  }
+}
+
+async function configureTee() {
+  await field("tee_set[name]").fill("White");
+  await click("#tee-set-save-button");
+  await field("tee_profile[tee_set_id]").selectOption({ label: "White" });
+  await field("tee_profile[rating_label]").fill("Pilot White");
+  await field("tee_profile[course_rating]").fill("72.0");
+  await field("tee_profile[slope_rating]").fill("113");
+  await field("tee_profile[total_par]").fill("72");
+  for (const hole of holes) {
+    const row = staff
+      .locator("#tee-profile-hole-ratings > div")
+      .filter({ hasText: new RegExp("Physical hole " + hole + "\\b") });
+    await row.locator('[name$="[par]"]').fill("4");
+    await row.locator('[name$="[stroke_index]"]').fill(String(hole));
+    await row.locator('[name$="[distance_m]"]').fill("350");
+  }
+  await click("#tee-profile-save-button");
+  await expect(staff.locator("#tee-profile-list")).toContainText("Pilot White");
+}
+
+async function createRound() {
+  await dashboard();
+  await staff.locator("#round-course").selectOption({ label: course + " (Cape Town)" });
+  await click("#create-round button");
+  for (const hole of holes) {
+    await staff.locator("#round-route-hole-" + hole).selectOption({ label: "Hole " + hole });
+  }
+  await click("#round-route-save-button");
+  await expect(staff.locator("#round-route-list li")).toHaveCount(18);
+  await staff.locator("#tee-profile-options input").check();
+  await click("#round-snapshot-button");
+  await expect(staff.locator("#snapshot-status-list")).toContainText("Pilot White");
+  await staff.locator("#competition-handicap-allowance").fill("100");
+  await click("#competition-allowance-save");
+  await staff.getByText("Handicap allowance saved (100%).").waitFor();
+  await click("#save-standard-track");
+  await expect(staff.locator("#save-standard-track")).toContainText("Update");
+  await click("#save-mystery-track");
+  await expect(staff.locator("#save-mystery-track")).toContainText("Update");
+  const rule = staff.locator("#mystery-hole-rules form").first();
+  await rule.locator("select").selectOption("BOTH");
+  await rule.locator("button").click();
+  await staff.getByText("Mystery hole rule saved.").waitFor();
+}
+
+async function registerPlayers() {
+  await dashboard();
+  await staff.locator("#event-name").fill("Pilot Cup");
+  await staff.locator("#playing-date").fill("2027-01-16");
+  await click("#publish-event button");
+  await staff.waitForSelector("#mark-event-live");
+  await area("Registration");
+  for (const name of players) {
+    if (!(await staff.locator("#first-name").isVisible())) await click("#registration summary");
+    await staff.locator("#first-name").fill(name);
+    await staff.locator("#surname").fill("Pilot");
+    await click("#add-player button");
+    await staff
+      .locator("#registration article")
+      .getByText(name + " Pilot")
+      .waitFor();
+  }
+  await expect(staff.locator("#registration article")).toHaveCount(8);
+}
+
+const sessions = [];
+const entry = (name) =>
+  staff.locator("#starting-entries-list article").filter({ hasText: name + " Pilot" });
+const registered = (name) => staff.locator("#registration article").filter({ hasText: name + " Pilot" });
+
+async function assignTees() {
+  await dashboard();
+  await area("Round setup");
+  for (const name of players) {
+    const row = entry(name);
+    await row.locator("select").selectOption({ label: "Pilot White" });
+    await row.getByRole("button", { name: "Assign tee" }).click();
+    await expect(row).toContainText("Tee: assigned");
+  }
+  const last = entry(players.at(-1));
+  await last.getByLabel("Deemed handicap basis").fill("12");
+  await last.getByLabel("Committee provenance reference").fill("Pilot committee card");
+  await last.getByRole("button", { name: "Apply no-HI" }).click();
+  await expect(last).toContainText("Basis: confirmed");
+}
+
+async function invitePlayers() {
+  await dashboard();
+  await area("Registration");
+  for (const name of players) {
+    const row = registered(name);
+    await row.getByRole("button", { name: "Check in" }).click();
+    await expect(row).toContainText("Checked in");
+    await row.getByRole("button", { name: "Issue access link" }).click();
+    const link = new URL(await staff.locator("#player-link").inputValue());
+    expect(link.pathname).toBe("/player/access");
+    // The test endpoint listens on an ephemeral port.
+    const player = await browser.newPage();
+    sessions.push(player);
+    player.setDefaultTimeout(8000);
+    await player.goto(process.env.PILOT_BASE + link.pathname + link.search);
+    const details = player.locator(".phx-connected #round-details");
+    await expect(details).toContainText(name + " Pilot");
+    if (name === players.at(-1)) {
+      await expect(details).toContainText("Committee handicap basis: 12");
+    } else {
+      await details.getByRole("link", { name: "Confirm or correct Handicap Index" }).click();
+      await player.locator("#handicap-index").fill("0.0");
+      await player.locator("#confirm-index button").click();
+      await expect(player.locator("#confirmation")).toContainText("Handicap confirmed");
+      await player.getByRole("link", { name: "Player home" }).click();
+    }
+    await staff.getByRole("link", { name: "Return to registration" }).click();
+    await staff.waitForSelector(".phx-connected #registration");
+  }
+}
+
+async function buildHandicaps() {
+  await dashboard();
+  await area("Round setup");
+  for (const [index, name] of players.entries()) {
+    const row = entry(name);
+    const value = index === 7 ? 12 : 0;
+    await expect(row).toContainText("Basis: confirmed");
+    await row.getByRole("button", { name: "Build course handicap" }).click();
+    await expect(row).toContainText("Course HI: " + value);
+    await row.getByRole("button", { name: "Build playing handicap" }).click();
+    await expect(row).toContainText("Playing HI: " + value);
+    await sessions[index].reload();
+    await expect(sessions[index].locator("#round-details")).toContainText("Playing Handicap: " + value);
+  }
+}
+
+async function setGroups() {
+  await dashboard();
+  await area("Groups and roles");
+  const sides = staff.locator("#competition-side-list article");
+  const groups = staff.locator("#group-list article");
+  for (let i = 0; i < 4; i++) {
+    await click("#create-competition-side-partnership");
+    await expect(sides).toHaveCount(i + 1);
+  }
+  for (let i = 0; i < 2; i++) {
+    await click("#create-playing-group-button");
+    await expect(groups).toHaveCount(i + 1);
+  }
+  for (const [index, name] of players.entries()) {
+    const group = groups.nth(Math.floor(index / 4));
+    await group.getByLabel("Assign player").selectOption({ label: name + " Pilot" });
+    await group.getByRole("button", { name: "Assign", exact: true }).click();
+    await expect(group.locator("li")).toHaveCount((index % 4) + 1);
+  }
+  for (let i = 0; i < 4; i++) {
+    const side = sides.nth(i);
+    for (const name of players.slice(2 * i, 2 * i + 2)) await side.getByLabel(name + " Pilot").check();
+    await side.getByRole("button", { name: "Save side membership" }).click();
+    await expect(side.locator("li")).toHaveCount(2);
+  }
+  for (const [i, hole] of [1, 10].entries()) {
+    const group = groups.nth(i);
+    await group
+      .getByLabel("Starting hole")
+      .selectOption({ label: "Hole " + hole + " (play " + hole + ")" });
+    await group.getByLabel("Position").fill("1");
+    await group.locator("form[phx-submit=assign_start] button").click();
+    await expect(group).toContainText("Start: " + hole + "A");
+    await group.getByRole("link", { name: "Scoring roles" }).click();
+    for (const [offset, role] of ["primary_scorer", "designated_verifier"].entries()) {
+      const name = players[i * 4 + offset] + " Pilot";
+      await staff.locator("#initial-" + role).selectOption({ label: name });
+      await click("#assign-" + role + " button");
+      await expect(staff.locator("#" + role + " p").first()).toContainText(name);
+    }
+    await dashboard();
+    if (i === 0) await area("Groups and roles");
+  }
+}
+
+async function openScoring() {
+  await click("[id^=mark-ready-]");
+  await click("#mark-event-live");
+  await click("[id^=open-scoring-]");
+  await expect(staff.locator("#event-operations article")).toContainText("Scoring open");
+  await staff.reload();
+  await expect(staff.locator(".phx-connected #event-operations article")).toContainText("Scoring open");
+  for (const [i, player] of sessions.entries()) {
+    await player.reload();
+    await expect(player.locator(".phx-connected #round-details")).toContainText(
+      "Start " + (i < 4 ? "1A" : "10A"),
+    );
+    await expect(player.locator("#player-scorecard-link")).toHaveCount(i % 4 === 0 ? 1 : 0);
+    await expect(player.locator("[id^=verify-round-]")).toHaveCount(i % 4 < 2 ? 1 : 0);
+    await expect(player.locator("a[href*=leaderboard], a[href*=standings]")).toHaveCount(0);
+  }
+}
+
+for (const stage of [
+  createEvent,
+  configureTee,
+  createRound,
+  registerPlayers,
+  assignTees,
+  invitePlayers,
+  buildHandicaps,
+  setGroups,
+  openScoring,
+]) {
+  try {
+    await stage();
+  } catch (error) {
+    // Playwright diagnostics can contain private links and form values.
+    const lines = [...error.stack.matchAll(/organiser_journey\.js:(\d+):/g)].map((match) => match[1]);
+    console.error("Blocked at", stage.name, error.name, "lines", lines.join(", "));
+    process.exitCode = 1;
+    break;
+  }
+}
+await browser.close();
