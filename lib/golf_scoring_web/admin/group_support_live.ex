@@ -4,6 +4,7 @@ defmodule GolfScoringWeb.Admin.GroupSupportLive do
   alias GolfScoring.Competition
   alias GolfScoring.Competition.Services.HandoverGroupRole
   alias GolfScoring.Scoring.Services.GroupSupport
+  alias GolfScoringWeb.Admin.PaperRecovery
 
   @impl true
   def mount(%{"event_id" => event, "round_id" => round} = params, _, socket) do
@@ -32,6 +33,7 @@ defmodule GolfScoringWeb.Admin.GroupSupportLive do
       data: data,
       can_assign: manager and data.round_state in [:draft, :ready],
       withdrawal: withdrawal_scope(manager, data),
+      paper: if(manager, do: PaperRecovery.card(data)),
       observation: nil
     )
   end
@@ -56,6 +58,29 @@ defmodule GolfScoringWeb.Admin.GroupSupportLive do
   defp withdrawal_scope(_, _), do: nil
 
   @impl true
+  def handle_event(
+        "recover_paper",
+        %{"submission_id" => id} = params,
+        %{assigns: %{paper: %{id: id} = card} = assigns} = socket
+      ) do
+    notice =
+      case PaperRecovery.submit(assigns, params) do
+        {:ok, _} ->
+          "Paper scores saved for hole #{card.number}. Verification is still required."
+
+        {:error, :pickup_not_eligible} ->
+          "Paper scores not saved. Check the strokes taken before picking up."
+
+        {:error, :recovery_reason_required} ->
+          "Paper scores not saved. Enter a reason."
+
+        _ ->
+          "Paper scores not saved. Check the last accepted hole, player scores and your access."
+      end
+
+    {:noreply, socket |> assign(:notice, notice) |> refresh()}
+  end
+
   def handle_event(
         "prepare_withdrawal",
         %{
@@ -275,6 +300,57 @@ defmodule GolfScoringWeb.Admin.GroupSupportLive do
               Handing over a role invalidates queued work from the old assignment. Check for unsent scores on the previous device first.
             </p>
             <p :if={@notice} role="status">{@notice}</p>
+            <details
+              :if={@paper}
+              id="paper-card"
+              phx-mounted={JS.ignore_attributes("open")}
+              class="max-w-md border-t border-base-300 pt-4"
+            >
+              <summary class="min-h-11 cursor-pointer py-2 font-semibold focus-visible:outline-2">
+                Recover a paper scorecard
+              </summary>
+              <.form for={%{}} id="paper-recovery" phx-submit="recover_paper" class="space-y-4">
+                <h2 class="font-semibold">Hole {@paper.number}</h2>
+                <p>
+                  Check for unsent scores on the scoring device first. For a pickup, enter the strokes taken before picking up.
+                </p>
+                <input type="hidden" name="submission_id" value={@paper.id} />
+                <fieldset :for={player <- @paper.players} class="min-w-0 space-y-2">
+                  <legend class="font-semibold">{player.name}</legend>
+                  <div class="grid grid-cols-[minmax(0,1fr)_6rem] gap-3">
+                    <.input
+                      type="select"
+                      label="Outcome"
+                      id={"outcome-#{@paper.hole}-#{player.id}"}
+                      name={"scores[#{player.id}][outcome]"}
+                      value="holed_out"
+                      options={[{"Holed out", "holed_out"}, {"Picked up", "picked_up"}]}
+                      class={field_class()}
+                    />
+                    <.input
+                      type="number"
+                      label="Strokes"
+                      id={"strokes-#{@paper.hole}-#{player.id}"}
+                      name={"scores[#{player.id}][strokes]"}
+                      value=""
+                      required
+                      min="0"
+                      inputmode="numeric"
+                      class={field_class()}
+                    />
+                  </div>
+                </fieldset>
+                <.input
+                  label="Reason for paper entry"
+                  id={"paper-reason-#{@paper.hole}"}
+                  name="reason"
+                  value=""
+                  required
+                  class={field_class()}
+                />
+                <button class={control()} phx-disable-with="Saving…">Save hole {@paper.number}</button>
+              </.form>
+            </details>
             <section
               :for={role <- [:primary_scorer, :designated_verifier]}
               id={role}
