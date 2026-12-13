@@ -401,6 +401,91 @@ defmodule GolfScoringWeb.Admin.GroupSupportLiveTest do
     assert Repo.get!(Competition.RoundEntry, scorer.id).participation_status == :active
   end
 
+  test "a manager recovers a paper card in order and a stale tab cannot duplicate a hole", %{
+    conn: conn,
+    f: f
+  } do
+    Repo.update!(Ecto.Changeset.change(f.event, state: :live))
+    Staff.role!(f, "competition_manager", "active")
+    {:ok, view, _} = live(conn, path(f))
+    {:ok, stale, _} = live(conn, path(f))
+
+    expected =
+      for {hole, number} <- Enum.with_index(f.route, 1), into: %{} do
+        assert has_element?(view, "#paper-recovery", "Hole #{number}")
+        # A new input identity keeps LiveView from reusing the previous hole's strokes.
+        assert has_element?(view, "#strokes-#{hole.id}-#{hd(f.entries).id}")
+        params = paper_params(f, number)
+        assert view |> form("#paper-recovery", params) |> render_submit() =~ "Paper scores saved"
+
+        if number == 1 do
+          assert stale |> form("#paper-recovery", params) |> render_submit() =~
+                   "Paper scores not saved"
+
+          assert length(results(f)) == length(f.entries)
+          receipt = Repo.get_by!(Scoring.HoleSubmission, playing_group_id: f.group.id)
+          assert receipt.source == "paper_recovery"
+          assert receipt.submitted_by_staff_user_id == f.admin.id
+
+          audit =
+            Repo.get_by!(GolfScoring.Audit.AuditEvent,
+              target_id: receipt.id,
+              action: "submit_group_hole"
+            )
+
+          assert audit.reason == "Device failed"
+          assert audit.actor_staff_user_id == f.admin.id
+        end
+
+        {hole.id,
+         Map.new(params.scores, fn {id, score} -> {id, String.to_integer(score.strokes)} end)}
+      end
+
+    {:ok, reloaded, _} = live(conn, path(f))
+    refute has_element?(reloaded, "#paper-recovery")
+    assert has_element?(reloaded, "#last-receipt", "revision 18")
+    import Ecto.Query
+
+    card =
+      Repo.all(
+        from h in Scoring.HoleResult,
+          join: c in Scoring.Scorecard,
+          on: c.id == h.scorecard_id,
+          where: h.round_id == ^f.round.id,
+          select: {h.round_hole_id, c.round_entry_id, h.gross_strokes}
+      )
+
+    assert Enum.group_by(card, &elem(&1, 0), &{elem(&1, 1), elem(&1, 2)})
+           |> Map.new(fn {hole, rows} -> {hole, Map.new(rows)} end) == expected
+  end
+
+  test "paper recovery checks the reason, pickup and current authority", %{conn: conn, f: f} do
+    Repo.update!(Ecto.Changeset.change(f.event, state: :live))
+    {:ok, view, _} = live(conn, path(f))
+    params = paper_params(f, 1)
+
+    assert view |> form("#paper-recovery", %{params | reason: " "}) |> render_submit() =~
+             "Paper scores not saved"
+
+    assert results(f) == []
+    pickup = put_in(params, [:scores, hd(f.entries).id], %{outcome: "picked_up", strokes: "8"})
+    assert view |> form("#paper-recovery", pickup) |> render_submit() =~ "Paper scores saved"
+    assert Enum.count(results(f), &(&1.outcome == :picked_up and is_nil(&1.gross_strokes))) == 1
+    Staff.role!(f, "scoring_support", "active")
+    assert view |> form("#paper-recovery", params) |> render_submit() =~ "Paper scores not saved"
+    refute has_element?(view, "#paper-recovery")
+    assert length(results(f)) == length(f.entries)
+  end
+
+  defp paper_params(f, number) do
+    scores =
+      for {entry, index} <- Enum.with_index(f.entries), into: %{} do
+        {entry.id, %{outcome: "holed_out", strokes: to_string(3 + rem(number + index, 4))}}
+      end
+
+    %{reason: "Device failed", scores: scores}
+  end
+
   defp observe(view, entry) do
     view
     |> form("#observe-withdrawal",

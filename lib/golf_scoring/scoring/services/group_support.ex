@@ -5,6 +5,7 @@ defmodule GolfScoring.Scoring.Services.GroupSupport do
 
   alias GolfScoring.Competition.{
     EntryNames,
+    Event,
     GroupRoleAssignment,
     Player,
     PlayingGroup,
@@ -32,6 +33,8 @@ defmodule GolfScoring.Scoring.Services.GroupSupport do
     from g in PlayingGroup,
       join: r in Round,
       on: r.id == g.round_id and r.event_id == ^event,
+      join: event_record in Event,
+      on: event_record.id == r.event_id,
       left_join: h in RoundHole,
       on: h.id == g.starting_round_hole_id and h.round_id == r.id,
       where:
@@ -50,6 +53,8 @@ defmodule GolfScoring.Scoring.Services.GroupSupport do
         id: g.id,
         state: g.state,
         round_state: r.state,
+        event_state: event_record.state,
+        start_id: h.id,
         number: h.display_hole_number,
         position: g.starting_position,
         revision: g.scoring_revision
