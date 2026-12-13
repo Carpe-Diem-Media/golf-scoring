@@ -195,6 +195,11 @@ defmodule GolfScoring.Scoring do
     LoadStaffScoreQueryReview.run(staff, event_id, round_id, opts)
   end
 
+  @doc "Lists recorded scores for staff review on one displayed hole."
+  def list_query_scores(staff, event_id, round_id, hole) do
+    LoadStaffScoreQueryReview.scores(staff, event_id, round_id, hole)
+  end
+
   @doc """
   Records an authorized staff exception for the current result revision.
 

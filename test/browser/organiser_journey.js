@@ -327,6 +327,25 @@ async function verifyRound() {
   await expect(dashboard.getByText(totals, { exact: true })).toBeVisible();
 }
 
+async function reviewScore() {
+  await area("Score queries");
+  await staff.locator("#query-hole").fill("11");
+  await click("#find-scores button");
+  await staff.getByLabel("Eve Pilot (group 10A), 5 strokes, revision 1", { exact: true }).check();
+  await staff.locator("#query-reason").fill("Check the offline entry against the card");
+  await click("#open-query [type=submit]");
+  const query = staff.locator("#score-queries li");
+  await expect(query.getByText("Open", { exact: true })).toBeVisible();
+  await query.getByRole("button", { name: "Resolve without score change for Eve Pilot, hole 11" }).click();
+  await staff.getByLabel("Decision reason").fill("Card confirms five strokes");
+  await click("#decision-form [type=submit]");
+  await expect(staff.locator("#decision-message")).toHaveText("Decision recorded.");
+  await staff.reload();
+  await expect(query.getByText("Resolved", { exact: true })).toBeVisible();
+  await expect(query.getByText("Current score: 5 strokes", { exact: true })).toBeVisible();
+  await expect(staff.locator("#query-blockers [role=status]")).toHaveText("No queries block finalization");
+}
+
 for (const stage of [
   keyboardSignIn,
   createEvent,
@@ -340,6 +359,7 @@ for (const stage of [
   openScoring,
   playRound,
   verifyRound,
+  reviewScore,
 ]) {
   try {
     await stage();

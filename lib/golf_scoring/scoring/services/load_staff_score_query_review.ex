@@ -2,8 +2,16 @@ defmodule GolfScoring.Scoring.Services.LoadStaffScoreQueryReview do
   @moduledoc false
 
   alias GolfScoring.Accounts.StaffUser
+  alias GolfScoring.Competition.StartingPositionLabel
   alias GolfScoring.Repo
   alias GolfScoring.Scoring.ScoreQuery
+
+  @scope """
+  WHERE r.id = $3::uuid AND r.event_id = $2::uuid
+    AND EXISTS (SELECT 1 FROM event_staff_assignments a
+                WHERE a.staff_user_id = staff.id AND a.event_id = r.event_id
+                  AND a.status = 'active' AND a.role IN ('event_admin', 'competition_manager'))
+  """
 
   @sql """
   SELECT (SELECT count(*) FROM score_queries blocked
@@ -47,10 +55,7 @@ defmodule GolfScoring.Scoring.Services.LoadStaffScoreQueryReview do
     LEFT JOIN score_verifications current_v ON current_v.hole_result_id = hr.id
       AND current_v.hole_result_revision = hr.revision
   ) page ON true
-  WHERE r.id = $3::uuid AND r.event_id = $2::uuid
-    AND EXISTS (SELECT 1 FROM event_staff_assignments a
-                WHERE a.staff_user_id = staff.id AND a.event_id = r.event_id
-                  AND a.status = 'active' AND a.role IN ('event_admin', 'competition_manager'))
+  #{@scope}
   ORDER BY page.inserted_at DESC, page.id DESC
   """
 
@@ -83,6 +88,50 @@ defmodule GolfScoring.Scoring.Services.LoadStaffScoreQueryReview do
   end
 
   def run(_, _, _, _), do: {:error, :invalid_input}
+
+  def scores(%StaffUser{id: staff}, event, round, hole)
+      when is_integer(hole) and hole in 1..2_147_483_647 do
+    with {:ok, staff} <- Ecto.UUID.dump(staff),
+         {:ok, event} <- Ecto.UUID.dump(event),
+         {:ok, round} <- Ecto.UUID.dump(round) do
+      rows =
+        Repo.query!(
+          """
+          SELECT hr.id::text, hr.revision, concat_ws(' ', p.first_name, p.surname),
+                 start.display_hole_number, g.starting_position, hr.outcome, hr.gross_strokes
+          FROM rounds r
+          JOIN staff_users staff ON staff.id = $1::uuid AND staff.status = 'active'
+          JOIN round_holes h ON h.round_id = r.id AND h.display_hole_number = $4
+          JOIN hole_results hr ON hr.round_id = r.id AND hr.round_hole_id = h.id
+          JOIN scorecards c ON c.round_id = r.id AND c.id = hr.scorecard_id
+          JOIN round_entries e ON e.round_id = r.id AND e.id = c.round_entry_id
+          JOIN players p ON p.id = e.player_id
+          JOIN playing_groups g ON g.round_id = r.id AND g.id = e.playing_group_id
+          JOIN round_holes start ON start.round_id = r.id AND start.id = g.starting_round_hole_id
+          #{@scope}
+            AND r.state IN ('scoring_open', 'scoring_closed')
+            AND c.state IN ('in_progress', 'complete')
+          ORDER BY p.first_name, p.surname, start.display_hole_number, g.starting_position
+          """,
+          [staff, event, round, hole]
+        ).rows
+
+      for [id, revision, name, first, position, outcome, gross] <- rows do
+        %{
+          id: id,
+          revision: revision,
+          player_name: name,
+          group: StartingPositionLabel.format(first, position),
+          current_outcome: String.to_existing_atom(outcome),
+          current_gross_strokes: gross
+        }
+      end
+    else
+      _ -> []
+    end
+  end
+
+  def scores(_, _, _, _), do: []
 
   defp options(opts) when is_list(opts) do
     if Keyword.keyword?(opts) and Keyword.keys(opts) -- [:limit, :cursor, :blockers_only] == [] and
