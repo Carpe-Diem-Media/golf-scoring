@@ -90,6 +90,26 @@ defmodule GolfScoringWeb.Admin.DashboardLive do
     end
   end
 
+  def handle_event("cancel_event", params, socket) do
+    %{event_id: id, current_staff_user: staff, data: data} = socket.assigns
+
+    with true <- is_binary(id) and params["event_id"] == id,
+         %Event{} = event <- Repo.get(Event, id),
+         true <- event.state == data.selected.state,
+         {:ok, _} <- Competition.cancel_event(event, actor: staff) do
+      {:noreply, push_patch(socket, to: ~p"/admin?#{[event_id: id]}")}
+    else
+      _ ->
+        {:noreply,
+         socket
+         |> load(socket.assigns.requested || id)
+         |> put_flash(
+           :error,
+           "Could not cancel the event. Check your access and the current event status."
+         )}
+    end
+  end
+
   def handle_event("complete_event", params, socket) do
     %{event_id: id, current_staff_user: staff, requested: requested} = socket.assigns
 

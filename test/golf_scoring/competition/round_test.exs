@@ -255,6 +255,52 @@ defmodule GolfScoring.Competition.RoundTest do
     drop_round_audit_failure_trigger!()
   end
 
+  test "event cancellation covers every round state and preserves previous cancellations" do
+    event = create_event!()
+    admin = create_event_admin!(event)
+    course = create_course!(event, admin)
+    set_event_state!(event, :live)
+    live = Repo.get!(Event, event.id)
+    {:ok, draft} = Competition.create_round(event.id, course.id, actor: admin)
+    {:ok, cancelled} = Competition.cancel_round(draft, actor: admin)
+
+    rounds =
+      for state <- [:draft, :ready, :scoring_open, :scoring_closed, :finalized] do
+        {:ok, round} = Competition.create_round(event.id, course.id, actor: admin)
+        set_round_state!(round, state)
+      end
+
+    assert {:ok, %{state: :cancelled}} = Competition.cancel_event(live, actor: admin)
+    assert {:error, _} = Competition.cancel_event(live, actor: admin)
+    assert Repo.get!(Round, cancelled.id).updated_at == cancelled.updated_at
+
+    for round <- [draft | rounds] do
+      assert round_state(round.id) == "cancelled"
+
+      assert [%{changes: changes}] =
+               Enum.filter(round_audits(round.id), &(&1.action == "round_cancelled"))
+
+      assert changes["state"]["from"] == Atom.to_string(round.state)
+    end
+  end
+
+  test "event cancellation rolls back event, rounds and audit together" do
+    event = create_event!()
+    admin = create_event_admin!(event)
+    course = create_course!(event, admin)
+    {:ok, round} = Competition.create_round(event.id, course.id, actor: admin)
+    install_round_audit_failure_trigger!()
+    assert {:error, _} = Competition.cancel_event(event, actor: admin)
+    drop_round_audit_failure_trigger!()
+    assert Repo.get!(Event, event.id).state == :draft
+    assert round_state(round.id) == "draft"
+
+    assert Repo.query!(
+             "SELECT id FROM audit_events WHERE target_id=$1 AND action='event_cancelled'",
+             [Ecto.UUID.dump!(event.id)]
+           ).rows == []
+  end
+
   test "stale Event Admin struct cannot create_round after assignment revocation" do
     event = create_event!()
     admin = create_event_admin!(event)

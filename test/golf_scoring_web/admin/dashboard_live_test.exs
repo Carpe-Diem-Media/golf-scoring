@@ -50,6 +50,7 @@ defmodule GolfScoringWeb.Admin.DashboardLiveTest do
       refute has_element?(view, "#mark-ready-#{f.round.id}")
       role!(f, "competition_manager", "active")
       {:ok, manager, _} = live(conn, path)
+      refute has_element?(manager, "#cancel-event")
       render_click(element(manager, "#open-scoring-#{f.round.id}"))
       {:ok, reloaded, _} = live(conn, path)
       assert has_element?(reloaded, "#operations-#{f.round.id}", "Scoring open")
@@ -86,6 +87,22 @@ defmodule GolfScoringWeb.Admin.DashboardLiveTest do
       assert Repo.get!(Competition.Round, f.round.id).state == :ready
     end
 
+    test "a legacy cancellation does not claim that its ready round was cancelled", %{
+      conn: conn,
+      f: f,
+      path: path
+    } do
+      assign_verifier(f)
+      {:ok, _} = Competition.mark_round_ready(f.admin, f.event.id, f.round.id)
+      Repo.update!(Ecto.Changeset.change(f.event, state: :cancelled))
+
+      {:ok, view, _} = live(conn, path)
+      assert has_element?(view, "#event-cancelled", "Event cancelled")
+      refute has_element?(view, "#event-cancelled", "All rounds are cancelled")
+      refute has_element?(view, "#operations-#{f.round.id}")
+      assert Repo.get!(Competition.Round, f.round.id).state == :ready
+    end
+
     test "a cancelled event cannot be opened from a previously ready dashboard", %{
       conn: conn,
       f: f,
@@ -101,7 +118,7 @@ defmodule GolfScoringWeb.Admin.DashboardLiveTest do
       assert {:error, :event_unavailable} =
                Competition.open_round(f.admin, f.event.id, f.round.id)
 
-      assert Repo.get!(Competition.Round, f.round.id).state == :ready
+      assert Repo.get!(Competition.Round, f.round.id).state == :cancelled
       refute has_element?(view, "#operations-#{f.round.id}")
     end
   end
@@ -236,6 +253,41 @@ defmodule GolfScoringWeb.Admin.DashboardLiveTest do
     assert has_element?(view, area, "1 checked in")
   end
 
+  test "cancelling the entire event preserves scores and withdraws finalized results", %{
+    conn: conn
+  } do
+    f = sandbox_fixture!(:both, isolation: "REPEATABLE READ")
+    closed = ready_round!(f)
+    {:ok, final} = Competition.finalize_round(closed, actor: f.admin)
+    conn = authenticate(conn, f.admin.email)
+    path = "/admin?event_id=#{f.event.id}"
+    {:ok, view, _} = live(conn, path)
+    assert has_element?(view, "#cancel-event[data-confirm]")
+    Phoenix.PubSub.subscribe(GolfScoring.PubSub, "round:#{final.id}")
+
+    scores = fn ->
+      Repo.query!("SELECT * FROM hole_results WHERE round_id=$1 ORDER BY id", [
+        Ecto.UUID.dump!(final.id)
+      ]).rows
+    end
+
+    before = scores.()
+    assert before != []
+    render_click(element(view, "#cancel-event"))
+    assert_receive {:round_standings_changed, %{round_id: id}}
+    assert id == final.id
+    assert Repo.get!(Competition.Round, id).state == :cancelled
+    assert scores.() == before
+    assert {:error, _} = Competition.reopen_round(final, "Correction", actor: f.admin)
+    {:ok, reloaded, _} = live(conn, path)
+
+    for dashboard <- [view, reloaded] do
+      assert has_element?(dashboard, "#event-cancelled", "Event cancelled")
+      refute has_element?(dashboard, "#cancel-event")
+      refute has_element?(dashboard, "#operations-#{id}")
+    end
+  end
+
   test "only finalized results allow completion and a stale tab cannot reopen them", %{conn: conn} do
     f = sandbox_fixture!(:both, isolation: "REPEATABLE READ")
     closed = ready_round!(f)
@@ -258,6 +310,7 @@ defmodule GolfScoringWeb.Admin.DashboardLiveTest do
     {:ok, reloaded, _} = live(conn, path)
     assert has_element?(reloaded, "#event-operations nav", "Completed")
     refute has_element?(reloaded, "#complete-event")
+    refute has_element?(reloaded, "#cancel-event")
     stale |> form("#reopen-round", round: %{reason: "Correction"}) |> render_submit()
     refute has_element?(stale, "#reopen-round")
     assert Repo.get!(Competition.Round, f.round.id).state == :finalized

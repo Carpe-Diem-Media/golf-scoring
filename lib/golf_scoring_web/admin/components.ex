@@ -36,7 +36,10 @@ defmodule GolfScoringWeb.Admin.Components do
           </span>
         </div>
       </nav>
-      <div :if={@data.selected} class="space-y-6">
+      <p :if={@data.selected && @data.selected.state == :cancelled} id="event-cancelled" role="status">
+        Event cancelled. Player access is closed.
+      </p>
+      <div :if={@data.selected && @data.selected.state != :cancelled} class="space-y-6">
         <p :if={@data.rounds == []}>No rounds have been added to this event.</p>
         <div class="flex flex-wrap gap-x-6">
           <.link
@@ -126,6 +129,22 @@ defmodule GolfScoringWeb.Admin.Components do
           event={@data.selected.id}
           event_state={@data.selected.state}
         />
+        <section
+          :if={@data.selected.admin? and @data.selected.state in [:draft, :published, :live]}
+          class="space-y-3 border-t border-base-300 pt-5"
+        >
+          <p>
+            Cancellation stops play and cancels every round, including finalized rounds. Scores are kept, but results lose official status. This cannot be undone.
+          </p>
+          <button
+            id="cancel-event"
+            phx-click="cancel_event"
+            phx-value-event_id={@data.selected.id}
+            data-confirm={"Cancel #{@data.selected.name || "this event"} and all rounds? This cannot be undone."}
+            phx-disable-with="Cancelling…"
+            class="min-h-11 rounded border border-current px-4 font-semibold hover:bg-base-200 focus-visible:outline-2"
+          >Cancel entire event</button>
+        </section>
       </div>
     </section>
     """
