@@ -71,6 +71,25 @@ defmodule GolfScoringWeb.Admin.DashboardLive do
      |> assign(:opening_notice, opening_notice(result))}
   end
 
+  def handle_event("mark_event_live", params, socket) do
+    %{event_id: id, current_staff_user: staff, requested: requested} = socket.assigns
+
+    with true <- is_binary(id) and params["event_id"] == id,
+         %Event{state: :published} = event <- Repo.get(Event, id),
+         {:ok, _} <- Competition.mark_event_live(event, actor: staff) do
+      {:noreply, socket |> load(id) |> put_flash(:info, "Event live. Scoring is still closed.")}
+    else
+      _ ->
+        {:noreply,
+         socket
+         |> load(requested || id)
+         |> put_flash(
+           :error,
+           "Could not go live. Check your access and the event and round status."
+         )}
+    end
+  end
+
   def handle_event("publish_event", params, socket) do
     %{event_id: event_id, current_staff_user: staff, requested: requested} = socket.assigns
 

@@ -79,12 +79,32 @@ defmodule GolfScoringWeb.Admin.Components do
           event={@data.selected}
           rounds={@data.rounds}
         />
+        <section
+          :if={@data.selected.state == :published}
+          class="space-y-2 border-t border-base-300 pt-5"
+        >
+          <% ready? = Enum.any?(@data.rounds, &(&1.state == :ready)) %>
+          <p :if={!ready?}>Mark at least one round ready before going live.</p>
+          <p :if={ready?}>
+            An Event Admin can now mark the event live. Open scoring separately for each ready round.
+          </p>
+          <button
+            :if={@data.selected.admin?}
+            id="mark-event-live"
+            type="button"
+            phx-click="mark_event_live"
+            phx-value-event_id={@data.selected.id}
+            phx-disable-with="Checking…"
+            disabled={!ready?}
+            class="min-h-11 rounded border border-current px-4 font-semibold enabled:hover:bg-base-200 focus-visible:outline-2"
+          >Mark event live</button>
+        </section>
         <.round_summary
           :for={{row, number} <- Enum.with_index(@data.rounds, 1)}
           row={row}
           number={number}
           event={@data.selected.id}
-          mutable={@data.selected.state != :completed}
+          event_state={@data.selected.state}
         />
       </div>
     </section>
@@ -150,11 +170,14 @@ defmodule GolfScoringWeb.Admin.Components do
       <h3 class="text-lg font-semibold">Round {@number} / {@row.course}</h3>
       <p>{Phoenix.Naming.humanize(@row.state)}</p>
       <% counts = @row.counts %>
-      <div :if={@mutable && counts && counts.opening} class="space-y-2">
+      <div :if={@event_state != :completed && counts && counts.opening} class="space-y-2">
         <p :if={counts.opening != %{}} class="text-sm">
           Before scoring can open, resolve the issues in {opening_areas(counts.opening)}. Then refresh the dashboard.
         </p>
-        <p :if={@row.state == :ready} class="text-sm">
+        <p :if={@row.state == :ready and @event_state != :live} class="text-sm">
+          Scoring stays closed until the event is live.
+        </p>
+        <p :if={@row.state == :ready and @event_state == :live} class="text-sm">
           Opening scoring locks both scoring tracks and lets scorers submit scores.
         </p>
         <button
@@ -168,7 +191,7 @@ defmodule GolfScoringWeb.Admin.Components do
               do: "Mark ready for round #{@number}",
               else: "Open scoring for round #{@number}"
           }
-          disabled={counts.opening != %{}}
+          disabled={counts.opening != %{} or (@row.state == :ready and @event_state != :live)}
           class="min-h-11 rounded border border-current px-4 font-semibold enabled:hover:bg-base-200 focus-visible:outline-2"
         >
           {if @row.state == :draft, do: "Mark ready", else: "Open scoring"}

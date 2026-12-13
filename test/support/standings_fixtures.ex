@@ -67,6 +67,7 @@ defmodule GolfScoringWeb.StandingsFixtures do
 
   defp fixture!(mode) when mode in [:both, :two_rules] do
     f = Fixtures.setup_two_group_mystery_fixture!()
+    f = %{f | event: Repo.update!(Ecto.Changeset.change(f.event, state: :live))}
     Fixtures.set_round_state!(f.round, :draft)
     mystery = f.mystery.track
 

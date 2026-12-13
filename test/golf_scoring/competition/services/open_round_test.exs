@@ -74,6 +74,23 @@ defmodule GolfScoring.Competition.Services.OpenRoundTest do
            end)
   end
 
+  test "a ready round cannot open until the published event is live" do
+    f = complete_round!()
+    event = GolfScoring.PublishedEventFixture.publish!(f.event)
+    assert {:error, _} = Competition.mark_event_live(event, actor: f.admin)
+    assert {:ok, _} = OpenRound.mark_ready(f.admin, event.id, f.round.id)
+    assert {:error, :event_unavailable} = OpenRound.run(f.admin, event.id, f.round.id)
+    assert Repo.get!(Competition.Round, f.round.id).state == :ready
+
+    assert Enum.all?(
+             f.tracks,
+             &(Repo.get!(Competition.ScoringTrack, &1.id).configuration_state == :draft)
+           )
+
+    assert {:ok, %{state: :live}} = Competition.mark_event_live(event, actor: f.admin)
+    assert {:ok, _} = OpenRound.run(f.admin, event.id, f.round.id)
+  end
+
   test "opening revalidates, locks tracks and writes one audit" do
     f = complete_round!()
     assert {:ok, _} = OpenRound.mark_ready(f.admin, f.event.id, f.round.id)
@@ -502,7 +519,7 @@ defmodule GolfScoring.Competition.Services.OpenRoundTest do
       GolfCatalog.create_course(event.id, %{name: "GLS 29", location: "Here"}, actor: actor)
 
     {:ok, round} = Competition.create_round(event.id, course.id, actor: actor)
-    {actor, event, round}
+    {actor, Repo.update!(Ecto.Changeset.change(event, state: :live)), round}
   end
 
   defp complete_round! do

@@ -29,6 +29,7 @@ defmodule GolfScoringWeb.Admin.DashboardLiveTest do
       path: path
     } do
       {:ok, view, _} = live(conn, path)
+      assert has_element?(view, "#mark-event-live[disabled]")
       assert has_element?(view, "#mark-ready-#{f.round.id}[disabled]")
       assert has_element?(view, "#operations-#{f.round.id}", "Group and side blockers (1)")
       refute has_element?(view, "#open-scoring-#{f.round.id}")
@@ -39,6 +40,12 @@ defmodule GolfScoringWeb.Admin.DashboardLiveTest do
       assert Repo.get!(Competition.Round, f.round.id).state == :draft
       render_click(element(view, "#mark-ready-#{f.round.id}"))
       assert Repo.get!(Competition.Round, f.round.id).state == :ready
+      assert has_element?(view, "#open-scoring-#{f.round.id}[disabled]")
+      render_click(view, "open_scoring", %{"round_id" => f.round.id})
+      assert Repo.get!(Competition.Round, f.round.id).state == :ready
+      render_click(element(view, "#mark-event-live"))
+      assert Repo.get!(Competition.Round, f.round.id).state == :ready
+      assert Repo.get!(Competition.Event, f.event.id).state == :live
       assert has_element?(view, "#open-scoring-#{f.round.id}", "Open scoring")
       refute has_element?(view, "#mark-ready-#{f.round.id}")
       role!(f, "competition_manager", "active")
@@ -61,6 +68,7 @@ defmodule GolfScoringWeb.Admin.DashboardLiveTest do
     } do
       assign_verifier(f)
       assert {:ok, _} = Competition.mark_round_ready(f.admin, f.event.id, f.round.id)
+      assert {:ok, _} = Competition.mark_event_live(f.event, actor: f.admin)
       {:ok, view, _} = live(conn, path)
       {:ok, stale, _} = live(conn, path)
 
@@ -87,7 +95,12 @@ defmodule GolfScoringWeb.Admin.DashboardLiveTest do
       assert {:ok, _} = Competition.mark_round_ready(f.admin, f.event.id, f.round.id)
       {:ok, view, _} = live(conn, path)
       assert {:ok, _} = Competition.cancel_event(f.event, actor: f.admin)
-      render_click(element(view, "#open-scoring-#{f.round.id}"))
+      render_click(element(view, "#mark-event-live"))
+      assert Repo.get!(Competition.Event, f.event.id).state == :cancelled
+
+      assert {:error, :event_unavailable} =
+               Competition.open_round(f.admin, f.event.id, f.round.id)
+
       assert Repo.get!(Competition.Round, f.round.id).state == :ready
       refute has_element?(view, "#operations-#{f.round.id}")
     end
