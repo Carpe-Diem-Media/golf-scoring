@@ -94,6 +94,10 @@ defmodule GolfScoring.Competition.Event do
     end
   end
 
+  def rounds_complete?(states) do
+    :finalized in states and Enum.all?(states, &(&1 in [:finalized, :cancelled]))
+  end
+
   attributes do
     uuid_primary_key :id
 

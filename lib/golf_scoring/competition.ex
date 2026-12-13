@@ -22,6 +22,7 @@ defmodule GolfScoring.Competition do
     resource GolfScoring.Competition.Event do
       define :publish_event, action: :publish_event
       define :mark_event_live, action: :mark_event_live
+      define :complete_event, action: :complete_event
       define :cancel_event, action: :cancel_event
       define :archive_event, action: :archive_event
     end

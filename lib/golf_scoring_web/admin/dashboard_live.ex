@@ -90,6 +90,25 @@ defmodule GolfScoringWeb.Admin.DashboardLive do
     end
   end
 
+  def handle_event("complete_event", params, socket) do
+    %{event_id: id, current_staff_user: staff, requested: requested} = socket.assigns
+
+    with true <- is_binary(id) and params["event_id"] == id,
+         %Event{state: :live} = event <- Repo.get(Event, id),
+         {:ok, _} <- Competition.complete_event(event, actor: staff) do
+      {:noreply, socket |> load(id) |> put_flash(:info, "Event completed.")}
+    else
+      _ ->
+        {:noreply,
+         socket
+         |> load(requested || id)
+         |> put_flash(
+           :error,
+           "Could not complete the event. Check your access and the current round results."
+         )}
+    end
+  end
+
   def handle_event("publish_event", params, socket) do
     %{event_id: event_id, current_staff_user: staff, requested: requested} = socket.assigns
 

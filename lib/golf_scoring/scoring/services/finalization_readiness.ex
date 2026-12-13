@@ -9,7 +9,7 @@ defmodule GolfScoring.Scoring.Services.FinalizationReadiness do
   import Ecto.Query, only: [from: 2]
 
   alias GolfScoring.Accounts.Checks.ActiveEventRole
-  alias GolfScoring.Competition.{CompetitionSideResult, Round}
+  alias GolfScoring.Competition.{CompetitionSideResult, Event, Round}
   alias GolfScoring.Repo
   alias GolfScoring.Scoring.ScoreQuery
   alias GolfScoring.Scoring.Services.LoadStandardStandings
@@ -46,6 +46,7 @@ defmodule GolfScoring.Scoring.Services.FinalizationReadiness do
           {:ok,
            Map.merge(readiness, %{
              round: round,
+             event_state: Repo.get!(Event, event_id).state,
              admin?: ActiveEventRole.authorized?(actor.id, event_id, [:event_admin]),
              details: details(round.id, readiness.blockers)
            })}

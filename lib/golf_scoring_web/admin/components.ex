@@ -99,6 +99,26 @@ defmodule GolfScoringWeb.Admin.Components do
             class="min-h-11 rounded border border-current px-4 font-semibold enabled:hover:bg-base-200 focus-visible:outline-2"
           >Mark event live</button>
         </section>
+        <section
+          :if={@data.selected.state == :live and @data.selected.admin?}
+          class="space-y-2 border-t border-base-300 pt-5"
+        >
+          <% complete? =
+            GolfScoring.Competition.Event.rounds_complete?(Enum.map(@data.rounds, & &1.state)) %>
+          <p :if={!complete?}>
+            Finalize at least one round and finalize or cancel every other round to complete the event.
+          </p>
+          <p :if={complete?}>Once you complete the event, you cannot reopen its rounds.</p>
+          <button
+            id="complete-event"
+            type="button"
+            phx-click="complete_event"
+            phx-value-event_id={@data.selected.id}
+            phx-disable-with="Checking…"
+            disabled={!complete?}
+            class="min-h-11 rounded border border-current px-4 font-semibold enabled:hover:bg-base-200 focus-visible:outline-2"
+          >Complete event</button>
+        </section>
         <.round_summary
           :for={{row, number} <- Enum.with_index(@data.rounds, 1)}
           row={row}

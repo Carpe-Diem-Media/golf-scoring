@@ -77,8 +77,14 @@ defmodule GolfScoring.Competition.EventLifecycleGuard do
     end
   end
 
-  defp transition(%{state: "live"}, :complete_event) do
-    {:error, "cannot complete Event until required Round outcomes can be verified"}
+  defp transition(%{state: "live", id: id}, :complete_event) do
+    states = Repo.all(from r in Round, where: r.event_id == ^id, select: r.state)
+
+    if Event.rounds_complete?(states) do
+      {:ok, "completed"}
+    else
+      {:error, "finalize at least one round and finalize or cancel every remaining round"}
+    end
   end
 
   defp transition(_event, _operation) do
