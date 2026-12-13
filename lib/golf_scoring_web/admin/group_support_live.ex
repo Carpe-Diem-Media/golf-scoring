@@ -24,14 +24,116 @@ defmodule GolfScoringWeb.Admin.GroupSupportLive do
     a = socket.assigns
     data = GroupSupport.load(a.staff, a.event, a.round, a.group)
 
-    can_assign =
-      is_map(data) and data.round_state in [:draft, :ready] and
+    manager =
+      is_map(data) and
         ActiveEventRole.authorized?(a.staff.id, a.event, [:event_admin, :competition_manager])
 
-    assign(socket, data: data, can_assign: can_assign)
+    assign(socket,
+      data: data,
+      can_assign: manager and data.round_state in [:draft, :ready],
+      withdrawal: withdrawal_scope(manager, data),
+      observation: nil
+    )
   end
 
+  defp withdrawal_scope(true, %{
+         round_state: :scoring_open,
+         state: state,
+         revision: n,
+         receipt: %{revision: n, next_id: hole, next_number: number},
+         members: members
+       })
+       when state in [:playing, :attention_required] and n in 1..17 and not is_nil(hole) do
+    players =
+      for m <- members,
+          m.participation_status == :active,
+          m.registration_status in [:expected, :checked_in],
+          do: {m.name, m.id}
+
+    if players != [], do: %{players: players, hole: hole, number: number}
+  end
+
+  defp withdrawal_scope(_, _), do: nil
+
   @impl true
+  def handle_event(
+        "prepare_withdrawal",
+        %{
+          "hole_id" => hole,
+          "entry_id" => entry,
+          "reason" => reason,
+          "location" => location
+        },
+        %{assigns: %{withdrawal: %{hole: hole} = scope, observation: nil}} = socket
+      )
+      when is_binary(reason) and is_binary(location) do
+    with {name, ^entry} <- List.keyfind(scope.players, entry, 1),
+         true <- String.trim(reason) != "",
+         true <- String.trim(location) != "" do
+      observation = %{
+        id: Ecto.UUID.generate(),
+        entry: entry,
+        name: name,
+        reason: reason,
+        location: location,
+        observed_at: nil
+      }
+
+      {:noreply, assign(socket, observation: observation, notice: nil)}
+    else
+      _ ->
+        {:noreply,
+         assign(socket, :notice, "Choose a player and enter the reason and observation location.")}
+    end
+  end
+
+  def handle_event(
+        "witness_withdrawal",
+        %{"id" => id},
+        %{assigns: %{observation: %{id: id, observed_at: nil} = observation}} = socket
+      ) do
+    witnessed = %{observation | observed_at: DateTime.utc_now(:microsecond)}
+    {:noreply, assign(socket, :observation, witnessed)}
+  end
+
+  def handle_event(
+        "confirm_withdrawal",
+        %{"observation_id" => id},
+        %{assigns: %{observation: %{id: id, observed_at: %DateTime{}} = observation} = a} = socket
+      ) do
+    attrs = %{
+      reason: observation.reason,
+      attestation: %{
+        observed_at: observation.observed_at,
+        method: "direct_visual",
+        observation_location: observation.location,
+        round_id: a.round,
+        playing_group_id: a.group,
+        effective_round_hole_id: a.withdrawal.hole,
+        effective_play_index: a.data.revision,
+        confirms_unplayed?: true
+      }
+    }
+
+    notice =
+      case Competition.accept_round_entry_withdrawal(
+             a.staff,
+             a.event,
+             a.round,
+             a.group,
+             observation.entry,
+             attrs
+           ) do
+        {:ok, _} ->
+          "Withdrawal recorded for #{observation.name} from hole #{a.withdrawal.number}."
+
+        {:error, _} ->
+          "Withdrawal not recorded. Review your access and check the next tee again."
+      end
+
+    {:noreply, socket |> assign(:notice, notice) |> refresh()}
+  end
+
   def handle_event(
         "assign_role",
         %{"role" => role, "entry_id" => entry},
@@ -197,7 +299,7 @@ defmodule GolfScoringWeb.Admin.GroupSupportLive do
                     prompt="Choose a player"
                     options={@data.options}
                     required
-                    class="block w-full min-h-11 rounded border border-current bg-base-100 px-3 focus-visible:outline-2"
+                    class={field_class()}
                   />
                   <button class={control()}>Hand over {Phoenix.Naming.humanize(role)
                   |> String.downcase()}</button>
@@ -225,7 +327,7 @@ defmodule GolfScoringWeb.Admin.GroupSupportLive do
                     prompt="Choose a player"
                     options={options}
                     required
-                    class="block w-full min-h-11 rounded border border-current bg-base-100 px-3 focus-visible:outline-2"
+                    class={field_class()}
                   />
                   <button class={control()} phx-disable-with="Assigning…">
                     {if vacancy, do: "Replace", else: "Assign"} {if role == :primary_scorer,
@@ -239,12 +341,97 @@ defmodule GolfScoringWeb.Admin.GroupSupportLive do
                 </p>
               <% end %>
             </section>
+            <section
+              :if={@withdrawal}
+              id="withdrawal"
+              class="max-w-md space-y-3 border-t border-base-300 pt-5"
+            >
+              <h2 class="font-semibold">Withdraw a player during play</h2>
+              <.form
+                :if={!@observation}
+                for={%{}}
+                id="observe-withdrawal"
+                phx-submit="prepare_withdrawal"
+                class="space-y-3"
+              >
+                <input type="hidden" name="hole_id" value={@withdrawal.hole} />
+                <.input
+                  type="select"
+                  label="Player withdrawing"
+                  name="entry_id"
+                  id="withdraw-player"
+                  value=""
+                  prompt="Choose a player"
+                  options={@withdrawal.players}
+                  required
+                  class={field_class()}
+                />
+                <.input
+                  label="Reason for withdrawal"
+                  name="reason"
+                  id="withdraw-reason"
+                  value=""
+                  required
+                  class={field_class()}
+                />
+                <.input
+                  label="Where are you observing from?"
+                  name="location"
+                  id="withdraw-location"
+                  value=""
+                  required
+                  class={field_class()}
+                />
+                <p>
+                  Check the group in person at the tee for hole {@withdrawal.number}. Only proceed if nobody has started that hole.
+                </p>
+                <button class={control()} phx-disable-with="Checking…">Review withdrawal</button>
+              </.form>
+              <div :if={@observation} class="space-y-3">
+                <p>
+                  Withdraw <strong>{@observation.name}</strong> from hole {@withdrawal.number} onward?
+                </p>
+                <p><strong>Reason</strong> {@observation.reason}</p>
+                <p>Observed from {@observation.location}</p>
+                <div :if={!@observation.observed_at} class="space-y-3">
+                  <p>
+                    Look at the group at the tee for hole {@withdrawal.number} now. Your check is valid for 60 seconds.
+                  </p>
+                  <button
+                    type="button"
+                    id="witness-withdrawal"
+                    phx-click="witness_withdrawal"
+                    phx-value-id={@observation.id}
+                    class={control()}
+                  >I see nobody has started</button>
+                  <button type="button" class={control()} phx-click="refresh">Cancel</button>
+                </div>
+                <.form
+                  :if={@observation.observed_at}
+                  for={%{}}
+                  id="confirm-withdrawal"
+                  phx-submit="confirm_withdrawal"
+                  class="space-y-3"
+                >
+                  <input type="hidden" name="observation_id" value={@observation.id} />
+                  <p>
+                    Confirm within 60 seconds of your check. Cancel if play has started. This withdrawal is permanent.
+                  </p>
+                  <button class={control()} phx-disable-with="Saving…">Confirm withdrawal</button>
+                  <button type="button" class={control()} phx-click="refresh">Cancel</button>
+                </.form>
+              </div>
+            </section>
           </div>
         </div>
       </AppShell.staff>
     </Layouts.app>
     """
   end
+
+  defp field_class,
+    do:
+      "block w-full min-h-11 rounded border border-current bg-base-100 px-3 focus-visible:outline-2"
 
   defp control,
     do:

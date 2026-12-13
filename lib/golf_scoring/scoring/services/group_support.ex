@@ -125,10 +125,18 @@ defmodule GolfScoring.Scoring.Services.GroupSupport do
         from s in HoleSubmission,
           join: h in RoundHole,
           on: h.id == s.round_hole_id,
+          left_join: next in RoundHole,
+          on: next.round_id == h.round_id,
+          on: next.play_order == fragment("mod(?, 18) + 1", h.play_order),
           where: s.playing_group_id == ^group.id,
           order_by: [desc: s.expected_group_score_revision],
           limit: 1,
-          select: %{hole: h.display_hole_number, revision: s.expected_group_score_revision + 1}
+          select: %{
+            hole: h.display_hole_number,
+            next_id: next.id,
+            next_number: next.display_hole_number,
+            revision: s.expected_group_score_revision + 1
+          }
       )
 
     cards =
