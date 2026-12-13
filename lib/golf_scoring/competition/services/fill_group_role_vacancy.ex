@@ -30,7 +30,25 @@ defmodule GolfScoring.Competition.Services.FillGroupRoleVacancy do
 
   @spec run(StaffUser.t(), Ecto.UUID.t(), Ecto.UUID.t(), Ecto.UUID.t(), Ecto.UUID.t(), atom()) ::
           {:ok, filled()} | {:error, term()}
-  def run(actor, event_id, round_id, playing_group_id, replacement_entry_id, role)
+  def run(
+        actor,
+        event_id,
+        round_id,
+        playing_group_id,
+        replacement_entry_id,
+        role,
+        expected_vacancy \\ :current
+      )
+
+  def run(
+        actor,
+        event_id,
+        round_id,
+        playing_group_id,
+        replacement_entry_id,
+        role,
+        expected_vacancy
+      )
       when role in @roles do
     if Repo.in_transaction?() do
       {:error, :transaction_already_open}
@@ -39,7 +57,7 @@ defmodule GolfScoring.Competition.Services.FillGroupRoleVacancy do
            {:ok, actor_id} <- Ecto.UUID.cast(actor_id),
            {:ok, input} <-
              normalize_input(event_id, round_id, playing_group_id, replacement_entry_id, role) do
-        run_standalone(actor_id, input)
+        run_standalone(actor_id, Map.put(input, :expected_vacancy, expected_vacancy))
       else
         {:error, _reason} = error -> error
         _ -> {:error, :forbidden}
@@ -47,8 +65,16 @@ defmodule GolfScoring.Competition.Services.FillGroupRoleVacancy do
     end
   end
 
-  def run(_actor, _event_id, _round_id, _playing_group_id, _replacement_entry_id, _role),
-    do: {:error, :invalid_input}
+  def run(
+        _actor,
+        _event_id,
+        _round_id,
+        _playing_group_id,
+        _replacement_entry_id,
+        _role,
+        _expected_vacancy
+      ),
+      do: {:error, :invalid_input}
 
   @doc false
   def consume_internal_write(changeset, operation) do
@@ -124,6 +150,7 @@ defmodule GolfScoring.Competition.Services.FillGroupRoleVacancy do
          :ok <- validate_replacement(replacement, input),
          :ok <- ensure_replacement_has_no_active_role(active_assignments, replacement.id),
          {:ok, vacancy} <- current_vacancy(input, active_assignments),
+         :ok <- check_vacancy(vacancy, input.expected_vacancy),
          {:ok, provenance} <- vacancy_provenance(vacancy, input),
          assignment_version <-
            GroupRoleAssignmentGuard.next_assignment_version(
@@ -332,6 +359,10 @@ defmodule GolfScoring.Competition.Services.FillGroupRoleVacancy do
       :ok
     end
   end
+
+  defp check_vacancy(_, :current), do: :ok
+  defp check_vacancy(%{id: id}, id), do: :ok
+  defp check_vacancy(_, _), do: {:error, :stale_vacancy}
 
   defp current_vacancy(input, active_assignments) do
     if Enum.any?(active_assignments, &(&1.role == to_string(input.role))) do

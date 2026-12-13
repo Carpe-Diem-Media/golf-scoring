@@ -8,7 +8,7 @@ defmodule GolfScoringWeb.Admin.GroupSupportLiveTest do
   alias GolfScoringWeb.StandingsFixtures, as: Staff
 
   setup %{conn: conn} = context do
-    %{fixture: f} = Staff.setup_fixture(Map.get(context, :mode, :group_support))
+    f = Staff.sandbox_fixture!(Map.get(context, :mode, :group_support))
     %{conn: Staff.authenticate(conn, f.admin.email), f: f}
   end
 
@@ -212,6 +212,131 @@ defmodule GolfScoringWeb.Admin.GroupSupportLiveTest do
 
   defp handover(view, role, entry),
     do: view |> form("##{role} form", replacement: entry.id) |> render_submit()
+
+  for role <- [:primary_scorer, :designated_verifier] do
+    @tag vacancy: role
+    test "group support fills a withdrawn #{role} once and records the actor", %{
+      conn: conn,
+      f: f,
+      vacancy: role
+    } do
+      withdraw_holder(f, role)
+      replacement = List.last(f.entries)
+      selector = "#fill-#{role}"
+      {:ok, view, _} = live(conn, path(f))
+      {:ok, stale, _} = live(conn, path(f))
+      assert has_element?(view, "#{selector} option[value='#{replacement.id}']")
+
+      for entry <- Enum.take(f.entries, 2),
+          do: refute(has_element?(view, "#{selector} option[value='#{entry.id}']"))
+
+      assert view |> form(selector, entry_id: replacement.id) |> render_submit() =~
+               "Vacancy filled"
+
+      refute has_element?(view, selector)
+      assert active(f, role).round_entry_id == replacement.id
+      assert stale |> form(selector, entry_id: replacement.id) |> render_submit() =~ "No change"
+
+      assert Repo.query!(
+               "SELECT actor_staff_user_id::text FROM audit_events WHERE action = 'fill_group_role_vacancy' AND target_id = $1::uuid",
+               [Staff.uuid(f.group.id)]
+             ).rows == [[f.admin.id]]
+    end
+  end
+
+  test "revoked staff cannot fill a vacancy from an open form", %{conn: conn, f: f} do
+    withdraw_holder(f, :primary_scorer)
+    {:ok, view, _} = live(conn, path(f))
+    Staff.role!(f, "event_admin", "revoked")
+
+    assert view
+           |> form("#fill-primary_scorer", entry_id: List.last(f.entries).id)
+           |> render_submit() =~ "Group support is unavailable"
+
+    refute Repo.get_by(GroupRoleAssignment,
+             playing_group_id: f.group.id,
+             role: :primary_scorer,
+             state: :active
+           )
+  end
+
+  @tag mode: :four_players
+  test "an old form cannot fill a second vacancy in the same role", %{conn: conn, f: f} do
+    [_, _, replacement, last] = f.entries
+    withdraw_holder(f, :primary_scorer)
+    {:ok, stale, _} = live(conn, path(f))
+
+    {:ok, _} =
+      Competition.fill_group_role_vacancy(
+        f.admin,
+        f.event.id,
+        f.round.id,
+        f.group.id,
+        replacement.id,
+        :primary_scorer
+      )
+
+    withdraw(f, replacement)
+
+    assert stale |> form("#fill-primary_scorer", entry_id: last.id) |> render_submit() =~
+             "No change"
+
+    refute Repo.get_by(GroupRoleAssignment,
+             playing_group_id: f.group.id,
+             role: :primary_scorer,
+             state: :active
+           )
+
+    assert Repo.query!(
+             "SELECT count(*) FROM audit_events WHERE action = 'fill_group_role_vacancy' AND target_id = $1::uuid",
+             [Staff.uuid(f.group.id)]
+           ).rows == [[1]]
+
+    assert stale |> form("#fill-primary_scorer", entry_id: last.id) |> render_submit() =~
+             "Vacancy filled"
+  end
+
+  defp withdraw_holder(f, role) do
+    [scorer, verifier | _] = f.entries
+    Fixtures.set_round_state!(f.round, :draft)
+
+    {:ok, _} =
+      Competition.assign_designated_verifier(
+        f.admin,
+        f.event.id,
+        f.round.id,
+        f.group.id,
+        verifier.id
+      )
+
+    Fixtures.set_round_state!(f.round, :scoring_open)
+    Staff.submit(f, f.group, f.entries, f.start_hole, 0)
+    withdraw(f, if(role == :primary_scorer, do: scorer, else: verifier))
+  end
+
+  defp withdraw(f, holder) do
+    assert {:ok, _} =
+             Competition.accept_round_entry_withdrawal(
+               f.admin,
+               f.event.id,
+               f.round.id,
+               f.group.id,
+               holder.id,
+               %{
+                 reason: "Player has left the course",
+                 attestation: %{
+                   observed_at: DateTime.utc_now(:microsecond),
+                   method: "direct_visual",
+                   observation_location: "Second tee",
+                   round_id: f.round.id,
+                   playing_group_id: f.group.id,
+                   effective_round_hole_id: Enum.at(f.route, 1).id,
+                   effective_play_index: 1,
+                   confirms_unplayed?: true
+                 }
+               }
+             )
+  end
 
   defp active(f, role),
     do:

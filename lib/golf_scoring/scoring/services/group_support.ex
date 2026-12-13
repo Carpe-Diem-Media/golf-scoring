@@ -75,6 +75,27 @@ defmodule GolfScoring.Scoring.Services.GroupSupport do
     Map.put(row, :start, start)
   end
 
+  defp vacancies(%{round_state: :scoring_open, state: :attention_required} = group, members) do
+    latest =
+      Repo.all(
+        from a in GroupRoleAssignment,
+          where: a.playing_group_id == ^group.id,
+          distinct: a.role,
+          order_by: [asc: a.role, desc: a.assignment_version],
+          select: %{id: a.id, role: a.role, state: a.state, entry: a.round_entry_id}
+      )
+
+    for %{state: :revoked} = assignment <- latest,
+        Enum.any?(
+          members,
+          &(&1.id == assignment.entry and &1.participation_status == :withdrawn)
+        ),
+        into: %{},
+        do: {assignment.role, assignment.id}
+  end
+
+  defp vacancies(_, _), do: %{}
+
   defp details(group) do
     members =
       Repo.all(
@@ -138,14 +159,16 @@ defmodule GolfScoring.Scoring.Services.GroupSupport do
           select: count(h.id)
       )
 
-    options =
+    eligible =
       for m <- members,
           is_nil(m.role),
           HandoverGroupRole.eligible_replacement?(group.round_state, m),
-          do: {m.name, m.id}
+          do: m
 
     Map.merge(group, %{
-      options: options,
+      options: for(m <- eligible, do: {m.name, m.id}),
+      vacancy_options: for(m <- eligible, m.participation_status == :active, do: {m.name, m.id}),
+      vacancies: vacancies(group, members),
       members: members,
       receipt: receipt,
       queries: queries,
