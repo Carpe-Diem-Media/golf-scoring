@@ -14,6 +14,7 @@ defmodule GolfScoringWeb.AppShell do
   attr :eyebrow, :string, default: nil
   attr :current_staff_user, StaffUser, default: nil
   attr :current_path, :string, required: true
+  attr :dashboard_path, :string, default: "/admin"
   attr :event_id, :any, default: nil
   attr :round_id, :any, default: nil
   attr :breadcrumbs, :list, default: []
@@ -23,7 +24,9 @@ defmodule GolfScoringWeb.AppShell do
   slot :inner_block, required: true
 
   def staff(assigns) do
-    primary_nav = staff_primary_nav(assigns.current_path, assigns.current_staff_user)
+    primary_nav =
+      staff_primary_nav(assigns.current_path, assigns.current_staff_user, assigns.dashboard_path)
+
     event_nav = staff_event_nav(assigns)
     mobile_nav_id = "staff-mobile-nav"
 
@@ -58,7 +61,7 @@ defmodule GolfScoringWeb.AppShell do
           </button>
 
           <.link
-            navigate={~p"/admin"}
+            navigate={@dashboard_path}
             class="flex min-h-11 flex-col items-start justify-center gap-1 rounded-lg px-2 sm:flex-row sm:items-center sm:gap-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-base-content"
           >
             <span class="text-base font-semibold tracking-tight text-base-content">Golf Scoring</span>
@@ -368,9 +371,9 @@ defmodule GolfScoringWeb.AppShell do
     """
   end
 
-  defp staff_primary_nav(current_path, staff) do
+  defp staff_primary_nav(current_path, staff, dashboard_path) do
     [
-      nav_item("staff-nav-dashboard", "Dashboard", ~p"/admin", current_path),
+      nav_item("staff-nav-dashboard", "Dashboard", dashboard_path, current_path),
       nav_item("staff-nav-accounts", "Staff accounts", ~p"/admin/staff", current_path,
         hidden: !system_admin?(staff)
       ),

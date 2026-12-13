@@ -17,8 +17,8 @@ defmodule GolfScoringWeb.Admin.DashboardEventCreationTest do
   @password "GLS-13 synthetic staff passphrase 2026"
   @sign_in_form "#staffuser-password-sign-in-with-password"
 
-  setup do
-    owner = Sandbox.start_owner!(Repo, shared: true)
+  setup context do
+    owner = Sandbox.start_owner!(Repo, shared: true, isolation: context[:isolation])
     on_exit(fn -> Sandbox.stop_owner(owner) end)
     :ok
   end
@@ -79,6 +79,8 @@ defmodule GolfScoringWeb.Admin.DashboardEventCreationTest do
     refute html =~ ~s(id="create-round")
   end
 
+  # Dashboard standings require a repeatable-read snapshot when the first round appears.
+  @tag isolation: "REPEATABLE READ"
   test "an admin can return from course setup and start a draft for the selected event", %{
     conn: conn
   } do
@@ -87,10 +89,15 @@ defmodule GolfScoringWeb.Admin.DashboardEventCreationTest do
     {:ok, dashboard, _} = live(conn, "/admin")
     render_click(element(dashboard, "#create-event-button"))
     %{event_id: event_id} = Repo.get_by!(EventStaffAssignment, staff_user_id: admin.id)
+    render_click(element(dashboard, "#create-event-button"))
+    {:ok, dashboard, _} = live(conn, "/admin?event_id=#{event_id}")
     name = "Pilot Links #{Ecto.UUID.generate()}"
 
     {:ok, setup, _} =
-      dashboard |> element("#last-created-event a") |> render_click() |> follow_redirect(conn)
+      dashboard
+      |> element("#event-operations a[href$='/course-setup']")
+      |> render_click()
+      |> follow_redirect(conn)
 
     setup
     |> form("#course-create-form", course: %{name: name, location: "Cape Town"})
@@ -121,6 +128,15 @@ defmodule GolfScoringWeb.Admin.DashboardEventCreationTest do
              follow_redirect(result, conn, "/admin/events/#{event_id}/rounds/#{round.id}/setup")
 
     assert has_element?(setup, "#round-state", "draft")
+    assert has_element?(setup, "#staff-nav-dashboard[href='/admin?event_id=#{event_id}']")
+
+    {:ok, returned, _} =
+      setup
+      |> element("#staff-breadcrumbs a", "Dashboard")
+      |> render_click()
+      |> follow_redirect(conn, "/admin?event_id=#{event_id}")
+
+    assert has_element?(returned, "#operations-#{round.id}", name)
   end
 
   test "a course archived after loading the dashboard cannot be used", %{conn: conn} do
