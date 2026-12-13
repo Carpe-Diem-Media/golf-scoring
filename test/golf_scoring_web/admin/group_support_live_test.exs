@@ -3,12 +3,89 @@ defmodule GolfScoringWeb.Admin.GroupSupportLiveTest do
   import Phoenix.LiveViewTest
   alias GolfScoring.{Accounts, Competition, Repo, Scoring}
   alias GolfScoring.Competition.GroupRoleAssignment
+  alias GolfScoring.Competition.Services.OpenRound
   alias GolfScoring.Scoring.Services.PaperRecoveryFixtures, as: Fixtures
   alias GolfScoringWeb.StandingsFixtures, as: Staff
 
   setup %{conn: conn} = context do
     %{fixture: f} = Staff.setup_fixture(Map.get(context, :mode, :group_support))
     %{conn: Staff.authenticate(conn, f.admin.email), f: f}
+  end
+
+  @tag mode: :both
+  test "managers fill both roles in each group without replacing a stale holder", %{
+    conn: conn,
+    f: f
+  } do
+    round = Fixtures.set_round_state!(f.round, :draft)
+    groups = [{f.group, f.entries}, {f.group_b, f.entries_b}]
+
+    for {group, _} <- groups do
+      assert {:ok, _} =
+               Competition.revoke_primary_scorer(
+                 f.admin,
+                 f.event.id,
+                 round.id,
+                 group.id,
+                 "Prepare assignments"
+               )
+    end
+
+    before = Map.get(OpenRound.opening_counts(round), :groups, 0)
+    assert before >= 4
+    Staff.role!(f, "competition_manager", "active")
+
+    for {group, [scorer, verifier]} <- groups do
+      current = %{f | group: group}
+      {:ok, view, _} = live(conn, path(current))
+      {:ok, stale, _} = live(conn, path(current))
+      refute has_element?(view, "[phx-submit=handover]")
+
+      outsider = if group == f.group, do: hd(f.entries_b), else: hd(f.entries)
+
+      assert render_submit(view, "assign_role", %{
+               "role" => "primary_scorer",
+               "entry_id" => outsider.id
+             }) =~ "No change"
+
+      assert view |> form("#assign-primary_scorer", entry_id: scorer.id) |> render_submit() =~
+               "Role assigned"
+
+      assert stale |> form("#assign-primary_scorer", entry_id: verifier.id) |> render_submit() =~
+               "No change"
+
+      refute has_element?(view, "#assign-designated_verifier option[value='#{scorer.id}']")
+
+      assert view |> form("#assign-designated_verifier", entry_id: verifier.id) |> render_submit() =~
+               "Role assigned"
+
+      assert active(current, :primary_scorer).round_entry_id == scorer.id
+      assert active(current, :designated_verifier).round_entry_id == verifier.id
+    end
+
+    assert Map.get(OpenRound.opening_counts(round), :groups, 0) == before - 4
+  end
+
+  test "support cannot fill initial roles and a revoked manager cannot submit", %{
+    conn: conn,
+    f: f
+  } do
+    {:ok, open, _} = live(conn, path(f))
+    refute has_element?(open, "#assign-designated_verifier")
+    Fixtures.set_round_state!(f.round, :draft)
+    {:ok, manager, _} = live(conn, path(f))
+    Staff.role!(f, "scoring_support", "active")
+    {:ok, support, _} = live(conn, path(f))
+    refute has_element?(support, "#assign-designated_verifier")
+
+    assert manager
+           |> form("#assign-designated_verifier", entry_id: List.last(f.entries).id)
+           |> render_submit() =~ "No change"
+
+    refute Repo.get_by(GroupRoleAssignment,
+             playing_group_id: f.group.id,
+             role: :designated_verifier
+           )
   end
 
   test "shows only the selected group's start, roles and accepted progress", %{conn: conn, f: f} do
