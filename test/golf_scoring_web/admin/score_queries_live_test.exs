@@ -16,6 +16,43 @@ defmodule GolfScoringWeb.Admin.ScoreQueriesLiveTest do
     :ok
   end
 
+  test "same-name partners with identical scores stay distinct through resolution", %{conn: conn} do
+    f = fixture!()
+    [first, second] = f.entries
+
+    for entry <- f.entries do
+      Repo.query!("UPDATE players SET first_name='Alex', surname='Smith' WHERE id=$1", [
+        uuid(entry.player_id)
+      ])
+    end
+
+    {:ok, view, _} = live(authenticate(conn, f.admin.email), path(f))
+    view |> form("#find-scores", hole: f.start_hole.display_hole_number) |> render_submit()
+    label = fn entry -> "Alex Smith (#{String.slice(entry.id, 0, 8)})" end
+    assert has_element?(view, "#open-query label", label.(first))
+
+    [[result]] =
+      Repo.query!(
+        "SELECT hr.id::text FROM hole_results hr JOIN scorecards c ON c.id = hr.scorecard_id WHERE c.round_entry_id = $1",
+        [uuid(second.id)]
+      ).rows
+
+    key = result <> ":1"
+    assert has_element?(view, "#open-query label:has(input[value='#{key}'])", label.(second))
+    view |> form("#open-query", result: key, reason: "Check second card") |> render_submit()
+    assert has_element?(view, "#score-queries li", label.(second))
+    view |> element("button[phx-value-decision=resolve]") |> render_click()
+    assert has_element?(view, "section[aria-labelledby=decision-heading]", label.(second))
+    view |> form("#decision-form", decision: %{reason: "Card checked"}) |> render_submit()
+    assert has_element?(view, "#score-queries li", "Resolved")
+
+    assert [[^result]] =
+             Repo.query!(
+               "SELECT hole_result_id::text FROM score_queries WHERE round_id=$1 AND status='resolved'",
+               [uuid(f.round.id)]
+             ).rows
+  end
+
   test "staff open a recorded score once, with a reason and the displayed revision", %{conn: conn} do
     f = fixture!()
     {id, _} = hd(f.holes)
