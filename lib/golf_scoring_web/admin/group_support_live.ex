@@ -50,6 +50,33 @@ defmodule GolfScoringWeb.Admin.GroupSupportLive do
   end
 
   def handle_event(
+        "fill_vacancy",
+        %{"role" => role, "entry_id" => entry},
+        %{assigns: %{data: %{vacancies: vacancies}} = a} = socket
+      ) do
+    notice =
+      with vacancy when not is_nil(vacancy) <- Enum.find(vacancies, &(Atom.to_string(&1) == role)),
+           true <- List.keymember?(a.data.vacancy_options, entry, 1),
+           {:ok, result} <-
+             Competition.fill_group_role_vacancy(
+               a.staff,
+               a.event,
+               a.round,
+               a.group,
+               entry,
+               vacancy
+             ) do
+        if result.attention_cleared?,
+          do: "Vacancy filled. Scoring can resume.",
+          else: "Vacancy filled. The group still needs attention."
+      else
+        _ -> "No change made. Check the current roles and available players."
+      end
+
+    {:noreply, socket |> assign(:notice, notice) |> refresh()}
+  end
+
+  def handle_event(
         "handover",
         %{"assignment" => id, "replacement" => replacement},
         %{assigns: %{data: %{members: members}} = a} = socket
@@ -176,12 +203,14 @@ defmodule GolfScoringWeb.Admin.GroupSupportLive do
                 </form>
                 <p :if={@data.options == []}>No eligible replacement available.</p>
               <% else %>
-                <p>Unassigned</p>
+                <% vacancy = role in @data.vacancies %>
+                <% options = if vacancy, do: @data.vacancy_options, else: @data.options %>
+                <p>{if vacancy, do: "Vacant after withdrawal", else: "Unassigned"}</p>
                 <.form
-                  :if={@can_assign and @data.options != []}
-                  id={"assign-#{role}"}
+                  :if={(@can_assign or vacancy) and options != []}
+                  id={if vacancy, do: "fill-#{role}", else: "assign-#{role}"}
                   for={%{}}
-                  phx-submit="assign_role"
+                  phx-submit={if vacancy, do: "fill_vacancy", else: "assign_role"}
                   class="max-w-md space-y-3"
                 >
                   <input type="hidden" name="role" value={role} />
@@ -189,17 +218,20 @@ defmodule GolfScoringWeb.Admin.GroupSupportLive do
                     type="select"
                     label={"Choose a #{Phoenix.Naming.humanize(role) |> String.downcase()}"}
                     name="entry_id"
-                    id={"initial-#{role}"}
+                    id={if vacancy, do: "vacancy-#{role}", else: "initial-#{role}"}
                     value=""
                     prompt="Choose a player"
-                    options={@data.options}
+                    options={options}
                     required
                     class="block w-full min-h-11 rounded border border-current bg-base-100 px-3 focus-visible:outline-2"
                   />
                   <button class={control()} phx-disable-with="Assigning…">
-                    Assign {if role == :primary_scorer, do: "scorer", else: "verifier"}
+                    {if vacancy, do: "Replace", else: "Assign"} {if role == :primary_scorer,
+                      do: "scorer",
+                      else: "verifier"}
                   </button>
                 </.form>
+                <p :if={vacancy and options == []}>No eligible replacement available.</p>
                 <p :if={@can_assign and @data.options == []}>
                   Add another eligible player to this group.
                 </p>
