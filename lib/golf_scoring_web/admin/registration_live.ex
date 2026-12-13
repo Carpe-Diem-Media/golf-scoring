@@ -95,6 +95,9 @@ defmodule GolfScoringWeb.Admin.RegistrationLive do
           class="max-w-3xl space-y-5 [overflow-wrap:anywhere] [&_.label]:text-base-content"
         >
           <p :if={@notice} role="status">{@notice}</p>
+          <p :if={!@data.portal_available?}>
+            Player links are unavailable. Publish the event with a name, playing date and at least one non-cancelled round.
+          </p>
           <details :if={@data.add}>
             <summary class="cursor-pointer py-3 font-semibold focus-visible:outline-2">
               Add a player
@@ -195,7 +198,7 @@ defmodule GolfScoringWeb.Admin.RegistrationLive do
             </div>
             <div class="flex flex-wrap items-center gap-3">
               <.form
-                :if={row.grant || @data.desk}
+                :if={@data.portal_available? and (row.grant || @data.desk)}
                 for={%{}}
                 method="post"
                 action={~p"/admin/events/#{@event}/rounds/#{@round}/registration/access"}

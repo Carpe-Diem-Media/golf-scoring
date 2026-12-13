@@ -32,6 +32,27 @@ defmodule GolfScoringWeb.Admin.RegistrationLiveTest do
     assert length(Repo.all_by(Competition.RoundEntry, round_id: f.round.id)) == 3
   end
 
+  test "registration hides invitation actions before publication and rejects direct requests", %{
+    conn: conn
+  } do
+    f = Staff.sandbox_fixture!(:standard)
+    Repo.update!(Ecto.Changeset.change(f.event, state: :draft))
+    conn = Staff.authenticate(conn, f.admin.email)
+    {:ok, view, _} = live(conn, path(f))
+    assert has_element?(view, "#registration", "Publish the event")
+    refute has_element?(view, "form[id^=access-]")
+    entry = hd(f.entries)
+
+    result =
+      post(conn, path(f) <> "/access", %{
+        "entry" => entry.id,
+        "grant" => Competition.Registration.grant_version(nil)
+      })
+
+    assert redirected_to(result) == path(f)
+    refute Repo.get_by(PlayerAccessGrant, event_id: f.event.id, player_id: entry.player_id)
+  end
+
   test "registration can issue and reissue once but cannot revoke or add by forging events", %{
     conn: conn
   } do

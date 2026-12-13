@@ -55,6 +55,7 @@ defmodule GolfScoring.Scoring.Services.PaperRecoveryFixtures do
     profile = create_profile!(event, admin, white, holes, "Men", par: 4, slope: 113)
 
     {:ok, round} = Competition.create_round(event.id, course.id, actor: admin)
+    event = GolfScoring.PublishedEventFixture.publish!(event)
     {:ok, route} = ConfigureRoundLayout.run(admin, round.id, Enum.map(holes, & &1.id))
     {:ok, [tee]} = SnapshotRoundTeeProfiles.run(admin, round.id, [profile.id])
 

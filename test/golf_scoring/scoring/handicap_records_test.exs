@@ -1668,6 +1668,7 @@ defmodule GolfScoring.Scoring.HandicapRecordsTest do
     profile_b = create_profile!(event, admin, red, holes, "Women", par: 5, slope: 125)
 
     {:ok, round} = Competition.create_round(event.id, course.id, actor: admin)
+    event = GolfScoring.PublishedEventFixture.publish!(event)
     {:ok, _} = ConfigureRoundLayout.run(admin, round.id, Enum.map(holes, & &1.id))
 
     profile_ids =

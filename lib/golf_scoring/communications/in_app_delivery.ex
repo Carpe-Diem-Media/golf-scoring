@@ -123,6 +123,7 @@ defmodule GolfScoring.Communications.InAppDelivery do
       event_id = uuid!(event_id)
       id = uuid!(id)
       lock_event(event_id)
+      PlayerAccessGrantGuard.portal_available?(Repo, event_id) || Repo.rollback(:forbidden)
 
       grant =
         Repo.one(
