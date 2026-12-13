@@ -306,7 +306,7 @@ defmodule GolfScoringWeb.Admin.GroupSupportLiveTest do
     assert has_element?(view, "#observe-withdrawal", "hole 2")
     scorer = hd(f.entries)
     observe(view, scorer)
-    assert has_element?(view, "#confirm-withdrawal", "Second tee")
+    assert has_element?(view, "#withdrawal", "Second tee")
     assert Repo.get!(Competition.RoundEntry, scorer.id).participation_status == :active
     assert view |> form("#confirm-withdrawal") |> render_submit() =~ "Withdrawal recorded"
     assert has_element?(view, "#fill-primary_scorer")
@@ -350,11 +350,11 @@ defmodule GolfScoringWeb.Admin.GroupSupportLiveTest do
     |> form("#observe-withdrawal",
       entry_id: hd(f.entries).id,
       location: "First tee",
-      reason: "Left the course",
-      witnessed: true
+      reason: "Left the course"
     )
     |> render_submit()
 
+    view |> element("#witness-withdrawal") |> render_click()
     view |> element("#confirm-withdrawal button", "Cancel") |> render_click()
     refute has_element?(view, "#confirm-withdrawal")
     assert Repo.get!(Competition.RoundEntry, hd(f.entries).id).participation_status == :active
@@ -391,7 +391,10 @@ defmodule GolfScoringWeb.Admin.GroupSupportLiveTest do
     |> render_submit()
 
     refute has_element?(view, "#confirm-withdrawal")
-    observe(view, scorer)
+    refute has_element?(view, "#withdrawal input[type=checkbox]")
+    assert has_element?(view, "#witness-withdrawal", "I see nobody has started")
+    view |> element("#witness-withdrawal") |> render_click()
+    refute has_element?(view, "#witness-withdrawal")
     Staff.role!(f, "scoring_support", "active")
     assert view |> form("#confirm-withdrawal") |> render_submit() =~ "Withdrawal not recorded"
     refute has_element?(view, "#observe-withdrawal")
@@ -403,10 +406,11 @@ defmodule GolfScoringWeb.Admin.GroupSupportLiveTest do
     |> form("#observe-withdrawal",
       entry_id: entry.id,
       reason: "Left the course",
-      location: "Second tee",
-      witnessed: true
+      location: "Second tee"
     )
     |> render_submit()
+
+    view |> element("#witness-withdrawal") |> render_click()
   end
 
   defp withdraw_holder(f, role) do

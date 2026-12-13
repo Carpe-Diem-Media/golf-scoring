@@ -57,13 +57,12 @@ defmodule GolfScoringWeb.Admin.GroupSupportLive do
 
   @impl true
   def handle_event(
-        "observe_withdrawal",
+        "prepare_withdrawal",
         %{
           "hole_id" => hole,
           "entry_id" => entry,
           "reason" => reason,
-          "location" => location,
-          "witnessed" => "true"
+          "location" => location
         },
         %{assigns: %{withdrawal: %{hole: hole} = scope, observation: nil}} = socket
       )
@@ -77,7 +76,7 @@ defmodule GolfScoringWeb.Admin.GroupSupportLive do
         name: name,
         reason: reason,
         location: location,
-        observed_at: DateTime.utc_now(:microsecond)
+        observed_at: nil
       }
 
       {:noreply, assign(socket, observation: observation, notice: nil)}
@@ -89,9 +88,18 @@ defmodule GolfScoringWeb.Admin.GroupSupportLive do
   end
 
   def handle_event(
+        "witness_withdrawal",
+        %{"id" => id},
+        %{assigns: %{observation: %{id: id, observed_at: nil} = observation}} = socket
+      ) do
+    witnessed = %{observation | observed_at: DateTime.utc_now(:microsecond)}
+    {:noreply, assign(socket, :observation, witnessed)}
+  end
+
+  def handle_event(
         "confirm_withdrawal",
         %{"observation_id" => id},
-        %{assigns: %{observation: %{id: id} = observation} = a} = socket
+        %{assigns: %{observation: %{id: id, observed_at: %DateTime{}} = observation} = a} = socket
       ) do
     attrs = %{
       reason: observation.reason,
@@ -343,7 +351,7 @@ defmodule GolfScoringWeb.Admin.GroupSupportLive do
                 :if={!@observation}
                 for={%{}}
                 id="observe-withdrawal"
-                phx-submit="observe_withdrawal"
+                phx-submit="prepare_withdrawal"
                 class="space-y-3"
               >
                 <input type="hidden" name="hole_id" value={@withdrawal.hole} />
@@ -377,36 +385,42 @@ defmodule GolfScoringWeb.Admin.GroupSupportLive do
                 <p>
                   Check the group in person at the tee for hole {@withdrawal.number}. Only proceed if nobody has started that hole.
                 </p>
-                <.input
-                  type="checkbox"
-                  name="witnessed"
-                  id="withdraw-witnessed"
-                  label="I can see that nobody has started."
-                  value={false}
-                  required
-                  class="size-5 shrink-0 accent-current focus-visible:outline-2"
-                />
-                <button class={control()} phx-disable-with="Recording…">Record observation</button>
+                <button class={control()} phx-disable-with="Checking…">Review withdrawal</button>
               </.form>
-              <.form
-                :if={@observation}
-                for={%{}}
-                id="confirm-withdrawal"
-                phx-submit="confirm_withdrawal"
-                class="space-y-3"
-              >
-                <input type="hidden" name="observation_id" value={@observation.id} />
+              <div :if={@observation} class="space-y-3">
                 <p>
                   Withdraw <strong>{@observation.name}</strong> from hole {@withdrawal.number} onward?
                 </p>
                 <p><strong>Reason</strong> {@observation.reason}</p>
                 <p>Observed from {@observation.location}</p>
-                <p>
-                  Confirm within 60 seconds of your check. Cancel if play has started. This withdrawal is permanent.
-                </p>
-                <button class={control()} phx-disable-with="Saving…">Confirm withdrawal</button>
-                <button type="button" class={control()} phx-click="refresh">Cancel</button>
-              </.form>
+                <div :if={!@observation.observed_at} class="space-y-3">
+                  <p>
+                    Look at the group at the tee for hole {@withdrawal.number} now. Your check is valid for 60 seconds.
+                  </p>
+                  <button
+                    type="button"
+                    id="witness-withdrawal"
+                    phx-click="witness_withdrawal"
+                    phx-value-id={@observation.id}
+                    class={control()}
+                  >I see nobody has started</button>
+                  <button type="button" class={control()} phx-click="refresh">Cancel</button>
+                </div>
+                <.form
+                  :if={@observation.observed_at}
+                  for={%{}}
+                  id="confirm-withdrawal"
+                  phx-submit="confirm_withdrawal"
+                  class="space-y-3"
+                >
+                  <input type="hidden" name="observation_id" value={@observation.id} />
+                  <p>
+                    Confirm within 60 seconds of your check. Cancel if play has started. This withdrawal is permanent.
+                  </p>
+                  <button class={control()} phx-disable-with="Saving…">Confirm withdrawal</button>
+                  <button type="button" class={control()} phx-click="refresh">Cancel</button>
+                </.form>
+              </div>
             </section>
           </div>
         </div>
