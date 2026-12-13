@@ -216,7 +216,9 @@ jobs:
 
       - name: Configure Ubuntu mirrors for browser dependencies
         run: |
-          # Use Ubuntu's archive mirrors while retaining APT signature verification.
+          # Chromium needs only Ubuntu packages. Ignore unrelated runner feeds during APT updates.
+          test -s /etc/apt/sources.list.d/ubuntu.sources
+          printf '%s\n' 'Dir::Etc::sourcelist "sources.list.d/ubuntu.sources";' 'Dir::Etc::sourceparts "-";' | sudo tee /etc/apt/apt.conf.d/99-playwright-sources > /dev/null
           printf '%s\n' 'https://archive.ubuntu.com/ubuntu/' 'https://security.ubuntu.com/ubuntu/' | sudo tee /etc/apt/apt-mirrors.txt > /dev/null
 
       - name: Install Chromium for the authenticated browser integration
@@ -327,7 +329,9 @@ jobs:
 
       - name: Configure Ubuntu mirrors for browser dependencies
         run: |
-          # Use Ubuntu's archive mirrors while retaining APT signature verification.
+          # Chromium needs only Ubuntu packages. Ignore unrelated runner feeds during APT updates.
+          test -s /etc/apt/sources.list.d/ubuntu.sources
+          printf '%s\n' 'Dir::Etc::sourcelist "sources.list.d/ubuntu.sources";' 'Dir::Etc::sourceparts "-";' | sudo tee /etc/apt/apt.conf.d/99-playwright-sources > /dev/null
           printf '%s\n' 'https://archive.ubuntu.com/ubuntu/' 'https://security.ubuntu.com/ubuntu/' | sudo tee /etc/apt/apt-mirrors.txt > /dev/null
 
       - name: Install Chromium

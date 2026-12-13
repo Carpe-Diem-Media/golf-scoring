@@ -20,7 +20,7 @@ defmodule GolfScoring.Accounts.Services.IssuePlayerAccess do
     Repo.transaction(fn ->
       with {:ok, _scope} <- EventAuthorityLock.lock_scope!(event_id, [actor_id]),
            :ok <- authorize(actor_id, event_id),
-           {:ok, _event} <- PlayerAccessGrantGuard.lock_event(Repo, event_id),
+           :ok <- PlayerAccessGrantGuard.require_portal(Repo, event_id),
            {:ok, _player} <- PlayerAccessGrantGuard.lock_player(Repo, player_id),
            :ok <- require_event_player_membership(event_id, player_id),
            {:ok, grant_or_none} <- lock_and_expire_active(event_id, player_id),

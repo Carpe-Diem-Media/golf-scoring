@@ -1,11 +1,47 @@
 defmodule GolfScoring.Accounts.PlayerAccessGrantGuard do
   @moduledoc false
 
+  import Ecto.Query
+
   alias Ash.Changeset
   alias GolfScoring.Accounts.PlayerAccessGrant
+  alias GolfScoring.Competition.{Event, Round}
   alias GolfScoring.Repo
 
   @active_state "active"
+
+  def portal_available?(repo, event_id) do
+    repo.exists?(
+      from e in Event,
+        join: r in Round,
+        on: r.event_id == e.id and r.state != :cancelled,
+        where:
+          e.id == ^event_id and e.state in [:published, :live, :completed] and
+            not is_nil(e.name) and not is_nil(e.playing_date)
+    )
+  end
+
+  # Hold the event before locking a grant, in the same order as cancellation and reissue.
+  # Shared locks let separate groups submit concurrently.
+  def lock_portal_for_grant(grant_id) do
+    event_id =
+      Repo.one(
+        from g in PlayerAccessGrant,
+          join: e in Event,
+          on: e.id == g.event_id,
+          where: g.id == ^grant_id,
+          select: e.id,
+          lock: fragment("FOR SHARE OF ?", e)
+      )
+
+    if event_id && portal_available?(Repo, event_id),
+      do: :ok,
+      else: {:error, :invalid_player_session}
+  end
+
+  def require_portal(repo, event_id) do
+    if portal_available?(repo, event_id), do: :ok, else: {:error, :portal_unavailable}
+  end
 
   @spec event_player_round_entry_exists?(Ecto.Repo.t(), Ecto.UUID.t(), Ecto.UUID.t()) :: boolean()
   def event_player_round_entry_exists?(repo \\ Repo, event_id, player_id) do
@@ -152,7 +188,7 @@ defmodule GolfScoring.Accounts.PlayerAccessGrantGuard do
           expires_at: expires_at
         }
 
-        if grant_expired?(grant, now) do
+        if grant_expired?(grant, now) or not portal_available?(repo, grant.event_id) do
           {:error, :invalid_credentials}
         else
           {:ok, grant}
@@ -233,7 +269,7 @@ defmodule GolfScoring.Accounts.PlayerAccessGrantGuard do
   defp load_usable_grant_for_session(grant_id, now) do
     case Ash.get(PlayerAccessGrant, grant_id, authorize?: false) do
       {:ok, %{state: :active} = grant} ->
-        if grant_expired?(grant, now) do
+        if grant_expired?(grant, now) or not portal_available?(Repo, grant.event_id) do
           {:error, :invalid_player_session}
         else
           {:ok, grant}

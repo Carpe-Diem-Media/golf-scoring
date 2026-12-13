@@ -49,6 +49,67 @@ defmodule GolfScoring.Accounts.PlayerAccessGrantTest do
     assert Info.action(PlayerAccessGrant, :mark_expired_internal)
   end
 
+  test "draft events cannot issue invitations even when the player has an entry" do
+    f = setup_event_player!()
+    Repo.update!(Ecto.Changeset.change(f.event, state: :draft))
+
+    assert {:error, :portal_unavailable} =
+             Accounts.issue_player_access(f.admin, f.event.id, f.player.id)
+
+    assert active_grant_count(f.event.id, f.player.id) == 0
+  end
+
+  test "a pre-existing draft link and session remain unusable until publication" do
+    f = setup_event_player!()
+
+    {:ok, %{token: token, grant: grant}} =
+      Accounts.issue_player_access(f.admin, f.event.id, f.player.id)
+
+    draft =
+      Repo.update!(Ecto.Changeset.change(f.event, state: :draft, name: nil, playing_date: nil))
+
+    assert {:error, :invalid_credentials} = PlayerAccessExchange.exchange(token)
+
+    assert {:error, :invalid_player_session} =
+             PlayerAccessGrantGuard.load_grant_for_session(grant.id)
+
+    {:ok, _} =
+      Competition.publish_event(draft, %{event_name: "Winter Cup", playing_date: ~D[2027-06-01]},
+        actor: f.admin
+      )
+
+    assert {:ok, %{id: id}} = PlayerAccessExchange.exchange(token)
+    assert id == grant.id
+    assert {:ok, %{id: ^id}} = PlayerAccessGrantGuard.load_grant_for_session(id)
+  end
+
+  test "cancellation blocks replacement, redemption and existing sessions but permits revocation" do
+    f = setup_event_player!()
+
+    {:ok, %{token: token, grant: grant}} =
+      Accounts.issue_player_access(f.admin, f.event.id, f.player.id)
+
+    {:ok, _} = Competition.cancel_event(f.event, actor: f.admin)
+
+    assert {:error, :portal_unavailable} =
+             Accounts.reissue_player_access(f.admin, f.event.id, f.player.id)
+
+    assert {:error, :invalid_credentials} = PlayerAccessExchange.exchange(token)
+
+    assert {:error, :invalid_player_session} =
+             PlayerAccessGrantGuard.load_grant_for_session(grant.id)
+
+    assert {:ok, _} = Accounts.revoke_player_access(f.admin, f.event.id, f.player.id, grant.id)
+  end
+
+  test "cancelling the only round prevents new invitations" do
+    f = setup_event_player!()
+    {:ok, _} = Competition.cancel_round(f.round, actor: f.admin)
+
+    assert {:error, :portal_unavailable} =
+             Accounts.issue_player_access(f.admin, f.event.id, f.player.id)
+  end
+
   test "issue creates active Event+Player grant and returns plaintext token once" do
     setup = setup_event_player!()
 
@@ -639,6 +700,7 @@ defmodule GolfScoring.Accounts.PlayerAccessGrantTest do
     admin = create_event_admin!(event)
     course = create_course!(event, admin)
     {:ok, round} = Competition.create_round(event.id, course.id, actor: admin)
+    event = GolfScoring.PublishedEventFixture.publish!(event)
     player = create_player!()
 
     {:ok, entry} =
@@ -658,6 +720,7 @@ defmodule GolfScoring.Accounts.PlayerAccessGrantTest do
 
     course = create_course!(event, admin)
     {:ok, round} = Competition.create_round(event.id, course.id, actor: admin)
+    event = GolfScoring.PublishedEventFixture.publish!(event)
     player = create_player!()
 
     {:ok, _entry} =

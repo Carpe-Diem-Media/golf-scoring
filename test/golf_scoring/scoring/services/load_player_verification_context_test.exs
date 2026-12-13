@@ -11,6 +11,12 @@ defmodule GolfScoring.Scoring.Services.LoadPlayerVerificationContextTest do
   alias GolfScoring.Scoring.Scorecard
   alias GolfScoring.Scoring.Services.PaperRecoveryFixtures
 
+  test "a verifier cannot refresh scores after cancellation" do
+    f = fixture!()
+    {:ok, _} = Competition.cancel_event(f.event, actor: f.admin)
+    assert {:error, :not_authorized} = load(f, f.verifier_grant)
+  end
+
   test "labels each golfer and hole and orders results by play order and subject" do
     f = fixture!()
     [first, second] = f.entries

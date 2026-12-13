@@ -1,7 +1,14 @@
 defmodule GolfScoring.Competition.Registration do
   @moduledoc "Round registration reads and entry creation, bounded by current event authority."
   import Ecto.Query
-  alias GolfScoring.Accounts.{EventStaffAssignment, PlayerAccessGrant, StaffUser}
+
+  alias GolfScoring.Accounts.{
+    EventStaffAssignment,
+    PlayerAccessGrant,
+    PlayerAccessGrantGuard,
+    StaffUser
+  }
+
   alias GolfScoring.Competition
 
   alias GolfScoring.Competition.{
@@ -29,6 +36,7 @@ defmodule GolfScoring.Competition.Registration do
       add = manager and state in [:draft, :ready]
 
       %{
+        portal_available?: PlayerAccessGrantGuard.portal_available?(Repo, event),
         rows: roster(event, round),
         manager: manager,
         desk: desk,

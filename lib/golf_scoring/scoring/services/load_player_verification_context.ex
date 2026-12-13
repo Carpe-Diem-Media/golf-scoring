@@ -21,6 +21,8 @@ defmodule GolfScoring.Scoring.Services.LoadPlayerVerificationContext do
                    AND verifier.role = 'designated_verifier' AND verifier.round_entry_id = subject.id),
          concat_ws(' ', player.first_name, player.surname), hole.display_hole_number, hole.play_order
   FROM player_access_grants grant_row
+  JOIN events e ON e.id = grant_row.event_id AND e.state IN ('published', 'live', 'completed')
+               AND e.name IS NOT NULL AND e.playing_date IS NOT NULL
   JOIN rounds r ON r.event_id = grant_row.event_id AND r.id = $3::uuid
   JOIN playing_groups pg ON pg.round_id = r.id AND pg.id = $4::uuid
   JOIN round_entries actor ON actor.round_id = r.id AND actor.playing_group_id = pg.id

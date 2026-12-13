@@ -60,7 +60,7 @@ defmodule GolfScoring.Scoring.PlayerRounds do
             (is_nil(a.expires_at) or a.expires_at > ^DateTime.utc_now()),
         where:
           e.registration_status in [:expected, :checked_in] and r.state != :cancelled and
-            event.state not in [:archived, :cancelled],
+            event.state in [:published, :live, :completed],
         order_by: r.id,
         select: %{
           entry: e.id,

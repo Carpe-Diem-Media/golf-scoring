@@ -234,7 +234,8 @@ defmodule GolfScoring.Scoring.Services.SubmitGroupHole do
   end
 
   defp resolve_receipt_actor(%PlayerAccessGrant{} = grant, event_id) do
-    with {:ok, locked_grant} <- lock_grant(grant.id),
+    with :ok <- PlayerAccessGrantGuard.lock_portal_for_grant(grant.id),
+         {:ok, locked_grant} <- lock_grant(grant.id),
          :ok <- grant_event_matches(locked_grant, event_id),
          :ok <- grant_usable(locked_grant) do
       {:ok, %{kind: :player, grant: locked_grant}}
@@ -861,7 +862,8 @@ defmodule GolfScoring.Scoring.Services.SubmitGroupHole do
     do: {:error, :forbidden}
 
   defp resolve_actor(%PlayerAccessGrant{} = grant, event_id, _source) do
-    with :ok <- PlayerAccessGrantGuard.apply_lazy_expiry_for_grant_id(Repo, grant.id),
+    with :ok <- PlayerAccessGrantGuard.lock_portal_for_grant(grant.id),
+         :ok <- PlayerAccessGrantGuard.apply_lazy_expiry_for_grant_id(Repo, grant.id),
          {:ok, locked_grant} <- lock_grant(grant.id),
          :ok <- grant_event_matches(locked_grant, event_id),
          :ok <- grant_usable(locked_grant) do

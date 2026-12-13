@@ -348,6 +348,20 @@ defmodule GolfScoring.Scoring.HandicapRecordsTest do
     assert is_nil(ignored_confirmer.confirmed_by_round_entry_id)
   end
 
+  test "an existing player session cannot confirm a handicap after cancellation" do
+    f = setup_round_with_tees!(assign_tee: true)
+    {:ok, %{grant: grant}} = Accounts.issue_player_access(f.admin, f.event.id, f.entry.player_id)
+    {:ok, _} = Competition.cancel_event(f.event, actor: f.admin)
+
+    assert {:error, :invalid_player_session} =
+             Scoring.confirm_handicap_input_for_player_grant(
+               grant.id,
+               f.round.id,
+               f.entry.id,
+               %{source_handicap_index: D.new("9.4")}
+             )
+  end
+
   test "active player grant confirms only matching round entry" do
     setup = setup_round_with_tees!(assign_tee: true)
 
@@ -1668,6 +1682,7 @@ defmodule GolfScoring.Scoring.HandicapRecordsTest do
     profile_b = create_profile!(event, admin, red, holes, "Women", par: 5, slope: 125)
 
     {:ok, round} = Competition.create_round(event.id, course.id, actor: admin)
+    event = GolfScoring.PublishedEventFixture.publish!(event)
     {:ok, _} = ConfigureRoundLayout.run(admin, round.id, Enum.map(holes, & &1.id))
 
     profile_ids =

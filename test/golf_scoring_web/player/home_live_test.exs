@@ -130,6 +130,7 @@ defmodule GolfScoringWeb.Player.HomeLiveTest do
     admin = create_event_admin!(event)
     course = create_course!(event, admin)
     {:ok, round} = Competition.create_round(event.id, course.id, actor: admin)
+    event = GolfScoring.PublishedEventFixture.publish!(event)
 
     player =
       GolfScoring.Competition.Player

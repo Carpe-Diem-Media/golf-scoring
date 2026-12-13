@@ -14,7 +14,8 @@ defmodule GolfScoring.Scoring.Services.ConfirmHandicapInputForPlayerGrant do
           {:ok, struct()} | {:error, term()}
   def run(grant_id, round_id, round_entry_id, attrs) when is_map(attrs) do
     Repo.transaction(fn ->
-      with :ok <- PlayerAccessGrantGuard.apply_lazy_expiry_for_grant_id(Repo, grant_id),
+      with :ok <- PlayerAccessGrantGuard.lock_portal_for_grant(grant_id),
+           :ok <- PlayerAccessGrantGuard.apply_lazy_expiry_for_grant_id(Repo, grant_id),
            {:ok, grant} <- load_active_grant(grant_id),
            {:ok, entry} <- HandicapEntryLock.lock_pre_open!(round_entry_id),
            :ok <- validate_grant_scope(grant, entry, round_id),
