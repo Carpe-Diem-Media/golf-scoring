@@ -180,6 +180,8 @@ async function buildHandicaps() {
   }
 }
 
+const sideIds = [];
+
 async function setGroups() {
   await dashboard();
   await area("Groups and roles");
@@ -201,6 +203,7 @@ async function setGroups() {
   }
   for (let i = 0; i < 4; i++) {
     const side = sides.nth(i);
+    sideIds.push(await side.locator('[name="side[side_id]"]').inputValue());
     for (const name of players.slice(2 * i, 2 * i + 2)) await side.getByLabel(name + " Pilot").check();
     await side.getByRole("button", { name: "Save side membership" }).click();
     await expect(side.locator("li")).toHaveCount(2);
@@ -244,7 +247,7 @@ async function openScoring() {
 }
 
 function strokes(index, hole) {
-  return [3, 4, 4, 5, 5, 6, 6, 7][index] + (hole === 9 ? 1 : 0);
+  return [3, 4, 4, 5, 5, 6, 6, 5][index] + (hole === 9 ? 1 : 0);
 }
 
 async function playGroup(start, offset) {
@@ -277,6 +280,7 @@ async function playGroup(start, offset) {
   await expect(page.locator("#group-play-complete")).toBeVisible();
   await page.reload();
   await expect(page.locator(".phx-connected #group-play-complete")).toBeVisible();
+  await expect(sync).toHaveText("Saved");
   await expect(page.locator("#scoring-pending-count")).toHaveText("0 pending");
   await page.locator("#player-nav-home").click();
 }
@@ -346,6 +350,129 @@ async function reviewScore() {
   await expect(staff.locator("#query-blockers [role=status]")).toHaveText("No queries block finalization");
 }
 
+const prize = staff.locator("#prizes article");
+
+async function configurePrize() {
+  await area("Prizegiving");
+  await staff.getByText("Add a challenge", { exact: true }).click();
+  await staff.locator("#new-challenge").getByLabel("11", { exact: true }).check();
+  await staff.locator("#prize").fill("Pilot trophy");
+  await staff.locator("#required").check();
+  await click("#new-challenge button");
+  await prize.getByRole("button", { name: "Arm challenge" }).click();
+  await expect(prize).toContainText("Required · Armed");
+  await dashboard();
+}
+
+async function openPrize() {
+  await area("Prizegiving");
+  await prize.getByRole("button", { name: "Open challenge" }).click();
+  await expect(prize).toContainText("Required · Open");
+  await dashboard();
+}
+
+async function checkStandings(status) {
+  await click("#staff-nav-leaderboard");
+  await expect(staff.locator("#standings-snapshots p").first()).toHaveText(status + " standings");
+  // Par 4 throughout, an extra stroke taken on 9. Han gets a stroke on holes 1–12.
+  // Best-ball cards: 18×3−1, 18×2−1, 18×1−1, 12×2+6×1−1.
+  // Hole 1 counts both partners for Mystery, adding 2, 1, 0 and 0 respectively.
+  for (const [track, totals] of [
+    ["standard", [53, 35, 17, 29]],
+    ["mystery", [55, 36, 17, 29]],
+  ]) {
+    const rows = staff.locator("#" + track + "-standings tbody tr");
+    await expect(rows).toHaveCount(4);
+    for (const [rank, pair] of [0, 1, 3, 2].entries()) {
+      const row = rows.nth(rank);
+      await expect(row.locator("th")).toHaveText(sideIds[pair], { useInnerText: true });
+      // The queried partnership stays under review until staff mark it ready.
+      const state = pair === 2 && status === "Provisional" ? "Under review" : status;
+      await expect(row.locator("td")).toHaveText(
+        [String(rank + 1), String(totals[pair]), "18", state],
+        { useInnerText: true },
+      );
+    }
+  }
+}
+
+async function confirmClick(selector, question) {
+  staff.once("dialog", async (dialog) => {
+    if (dialog.message() === question) await dialog.accept();
+    else await dialog.dismiss();
+  });
+  await click(selector);
+}
+
+async function finalizeRound() {
+  await checkStandings("Provisional");
+  await dashboard();
+  await area("Prizegiving");
+  await prize.getByLabel("Play has ended for this challenge").check();
+  await prize.getByRole("button", { name: "Close challenge" }).click();
+  await expect(prize).toContainText("Required · Closed");
+  await dashboard();
+  await area("Finalization");
+  await confirmClick("#close-scoring", "Stop new score submissions for this round?");
+  await expect(staff.locator("#close-scoring")).toHaveCount(0);
+  const sides = staff.locator("#blocker-side_not_terminal li");
+  await expect(sides).toHaveCount(4);
+  for (let remaining = 4; remaining > 0; remaining--) {
+    await sides.first().getByRole("button", { name: "Mark ready" }).click();
+    await sides.first().getByRole("button", { name: "Finalize side" }).click();
+    await expect(sides).toHaveCount(remaining - 1);
+  }
+  await confirmClick("#finalize-round", "Publish both leaderboards as official?");
+  await expect(staff.locator("#publication")).toHaveText("Official standings");
+  await checkStandings("Official");
+}
+
+async function checkPlayerAccess() {
+  for (const player of sessions) {
+    await player.locator("#player-nav-home").click();
+    await player.waitForSelector(".phx-connected #player-home");
+    await player.reload();
+    await player.waitForSelector(".phx-connected #player-home");
+    await expect(player.locator("#player-nav-leaderboard")).toHaveAttribute("aria-disabled", "true");
+    await expect(player.locator("#standard-standings, #mystery-standings, a[href*=leaderboard], a[href*=standings]")).toHaveCount(0);
+  }
+}
+
+async function awardPrize() {
+  await dashboard();
+  await area("Prizegiving");
+  await expect(staff.locator("#readiness")).toHaveText("Prizegiving on hold");
+  // Synthetic closest-to-pin marker sheet, in millimetres.
+  const readings = [["Bea Pilot", 850], ["Fay Pilot", 425], ["Cam Pilot", 1200]];
+  const [[winner, distance], [runner]] = readings.sort((a, b) => a[1] - b[1]);
+  await field("result[winner]").selectOption({ label: winner });
+  await field("result[runner]").selectOption({ label: runner });
+  await field("result[distance]").fill(String(distance));
+  await prize.getByRole("button", { name: "Save draft" }).click();
+  await expect(prize.getByText(distance + " mm", { exact: true })).toBeVisible();
+  await confirmClick("#prizes [phx-click=verify]", "Does this saved result match the physical board?");
+  await click("#prizes [phx-click=finalize]");
+  await expect(staff.locator("#readiness")).toHaveText("Ready for prizegiving");
+  await staff.reload();
+  await expect(prize.getByText("Finalized result", { exact: true })).toBeVisible();
+  await expect(prize.getByText("Winner · " + winner, { exact: true })).toBeVisible();
+  await expect(prize.getByText("Runner-up · " + runner, { exact: true })).toBeVisible();
+}
+
+async function completeEvent() {
+  await dashboard();
+  await click("#complete-event");
+  const events = staff.locator(".phx-connected #event-operations nav");
+  await expect(events).toContainText("(Completed)");
+  await staff.reload();
+  await expect(events).toContainText("(Completed)");
+  await expect(staff.locator("#complete-event")).toHaveCount(0);
+  await area("Finalization");
+  await expect(staff.locator("#publication")).toHaveText("Official standings");
+  await expect(staff.locator("#reopen-round")).toHaveCount(0);
+  await checkStandings("Official");
+}
+
 for (const stage of [
   keyboardSignIn,
   createEvent,
@@ -356,10 +483,16 @@ for (const stage of [
   invitePlayers,
   buildHandicaps,
   setGroups,
+  configurePrize,
   openScoring,
+  openPrize,
   playRound,
   verifyRound,
   reviewScore,
+  finalizeRound,
+  checkPlayerAccess,
+  awardPrize,
+  completeEvent,
 ]) {
   try {
     await stage();

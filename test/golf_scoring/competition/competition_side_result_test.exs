@@ -147,6 +147,64 @@ defmodule GolfScoring.Competition.CompetitionSideResultTest do
     assert {:ok, %{state: :ready_to_finalize}} = mark(f, other_result)
   end
 
+  test "an unrelated card review still blocks a reviewed side", %{f: f, result: result} do
+    complete_and_certify!(f)
+    assert {:ok, ready} = mark(f, result)
+    assert {:ok, final} = finalize(f, ready)
+    assert {:ok, reviewed} = reopen(f, final)
+
+    Repo.query!("UPDATE scorecards SET state='review_required' WHERE round_entry_id=$1", [
+      uuid(hd(f.entries).id)
+    ])
+
+    assert {:error, :side_not_ready} = mark(f, reviewed)
+  end
+
+  test "mark ready completes a resolved review only after the corrected score is certified", %{
+    f: f,
+    result: result
+  } do
+    complete_and_certify!(f)
+    id = subject(f)
+
+    assert {:ok, %{score_query: query}} =
+             Scoring.query_hole_result(f.admin, f.event.id, f.round.id, %{
+               hole_result_id: id,
+               expected_revision: 1,
+               reason: "Check card"
+             })
+
+    assert {:ok, _} =
+             Scoring.resolve_score_query_with_correction(f.admin, f.event.id, f.round.id, %{
+               score_query_id: query.id,
+               expected_revision: 1,
+               new_gross_strokes: 5,
+               reason: "Card shows five"
+             })
+
+    reviewed = Repo.get!(CompetitionSideResult, result.id)
+    assert {:error, :side_not_ready} = mark(f, reviewed)
+    card = Repo.get!(Scoring.Scorecard, query.scorecard_id)
+    assert card.state == :review_required
+
+    assert {:error, _} =
+             card
+             |> Ash.Changeset.for_update(:complete_query_review_internal, %{})
+             |> Ash.Changeset.set_context(%{side_transition: make_ref()})
+             |> Ash.update(authorize?: false)
+
+    assert {:ok, _} =
+             Scoring.override_hole_verification(f.admin, f.event.id, f.round.id, %{
+               hole_result_id: id,
+               playing_group_id: f.group.id,
+               hole_result_revision: 2,
+               reason: "Verified correction"
+             })
+
+    assert {:ok, %{state: :ready_to_finalize}} = mark(f, reviewed)
+    assert Repo.reload!(card).state == :complete
+  end
+
   @tag :concurrent
   test "a changed current revision blocks finalization even after readiness", %{
     f: f,

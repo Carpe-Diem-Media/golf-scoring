@@ -7,7 +7,7 @@ defmodule GolfScoringWeb.Admin.OrganiserJourneyTest do
 
   @moduletag :browser_integration
   @tag timeout: 180_000
-  test "eight players complete scoring and verification after organiser setup" do
+  test "an eight-player event runs from organiser sign-in through official results and completion" do
     owner = Sandbox.start_owner!(Repo, shared: true, isolation: "REPEATABLE READ")
     on_exit(fn -> Sandbox.stop_owner(owner) end)
     GolfScoring.TestDatabase.verify_identity!()
