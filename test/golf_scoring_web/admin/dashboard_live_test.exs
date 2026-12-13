@@ -236,6 +236,33 @@ defmodule GolfScoringWeb.Admin.DashboardLiveTest do
     assert has_element?(view, area, "1 checked in")
   end
 
+  test "only finalized results allow completion and a stale tab cannot reopen them", %{conn: conn} do
+    f = sandbox_fixture!(:both, isolation: "REPEATABLE READ")
+    closed = ready_round!(f)
+    conn = authenticate(conn, f.admin.email)
+    path = "/admin?event_id=#{f.event.id}"
+    {:ok, view, _} = live(conn, path)
+    assert has_element?(view, "#complete-event[disabled]")
+    {:ok, final} = Competition.finalize_round(closed, actor: f.admin)
+    render_click(element(view, "#refresh-operations"))
+    {:ok, reopened} = Competition.reopen_round(final, "Review the card", actor: f.admin)
+    render_click(element(view, "#complete-event"))
+    assert has_element?(view, "#complete-event[disabled]")
+    assert Repo.get!(Competition.Event, f.event.id).state == :live
+    {:ok, _} = Competition.finalize_round(reopened, actor: f.admin)
+    render_click(element(view, "#refresh-operations"))
+    finalization = "/admin/events/#{f.event.id}/rounds/#{f.round.id}/finalization"
+    {:ok, stale, _} = live(conn, finalization)
+    assert has_element?(stale, "#reopen-round")
+    render_click(element(view, "#complete-event"))
+    {:ok, reloaded, _} = live(conn, path)
+    assert has_element?(reloaded, "#event-operations nav", "Completed")
+    refute has_element?(reloaded, "#complete-event")
+    stale |> form("#reopen-round", round: %{reason: "Correction"}) |> render_submit()
+    refute has_element?(stale, "#reopen-round")
+    assert Repo.get!(Competition.Round, f.round.id).state == :finalized
+  end
+
   test "official results clear the finalization and prizegiving gates", %{conn: conn} do
     %{fixture: f} = setup_fixture(:both)
     closed = ready_round!(f)

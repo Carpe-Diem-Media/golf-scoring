@@ -190,6 +190,39 @@ defmodule GolfScoring.Competition.EventTest do
     assert id == admin.id
   end
 
+  test "completion needs at least one finalized round and no unfinished rounds" do
+    event = create_event!()
+    admin = create_event_admin!(event)
+    manager = create_staff_user!()
+    {:ok, _} = assign_role(admin, event, manager, :competition_manager)
+
+    {:ok, course} =
+      GolfScoring.GolfCatalog.create_course(event.id, %{name: "Links", location: "ZA"},
+        actor: admin
+      )
+
+    event = set_event_state!(event, :live)
+    {:ok, first} = Competition.create_round(event.id, course.id, actor: admin)
+    {:ok, _} = Competition.cancel_round(first, actor: admin)
+    assert {:error, _} = Competition.complete_event(event, actor: admin)
+
+    {:ok, second} = Competition.create_round(event.id, course.id, actor: admin)
+    closed = Repo.update!(Ecto.Changeset.change(second, state: :scoring_closed))
+    assert {:error, _} = Competition.complete_event(event, actor: admin)
+    final = Repo.update!(Ecto.Changeset.change(closed, state: :finalized))
+    {:ok, third} = Competition.create_round(event.id, course.id, actor: admin)
+    assert {:error, _} = Competition.complete_event(event, actor: admin)
+    {:ok, _} = Competition.cancel_round(third, actor: admin)
+    assert {:error, _} = Competition.complete_event(event, actor: manager)
+    assert lifecycle_audits(event.id) == []
+    assert {:ok, %{state: :completed}} = Competition.complete_event(event, actor: admin)
+    assert {:error, _} = Competition.complete_event(event, actor: admin)
+    assert {:error, _} = Competition.reopen_round(final, "Correction", actor: admin)
+    assert Repo.get!(Competition.Round, final.id).state == :finalized
+    assert [%{action: "event_completed", actor_staff_user_id: id}] = lifecycle_audits(event.id)
+    assert id == admin.id
+  end
+
   test "publish, live, and completion transitions reject missing prerequisites" do
     event = create_event!()
     admin = create_event_admin!(event)

@@ -97,7 +97,7 @@ defmodule GolfScoringWeb.Admin.FinalizationLive do
   defp feedback({:ok, _}, "side"), do: "Side result updated."
 
   defp feedback({:error, _}, "reopen"),
-    do: "Could not reopen the round. Check your permissions and enter a reason."
+    do: "Could not reopen the round. Check the event status, your permissions and the reason."
 
   defp feedback({:error, _}, _),
     do: "No change was made. Review the latest blockers and your permissions."
@@ -182,8 +182,12 @@ defmodule GolfScoringWeb.Admin.FinalizationLive do
           </div>
           <p :if={@message} role="status">{@message}</p>
           <%= if @report.round.state == :finalized do %>
+            <% ended? = @report.event_state in [:completed, :archived, :cancelled] %>
+            <p :if={ended?}>
+              The event has ended. This round cannot be reopened.
+            </p>
             <.form
-              :if={@report.admin?}
+              :if={@report.admin? and not ended?}
               for={to_form(%{"reason" => ""}, as: :round)}
               id="reopen-round"
               phx-submit="reopen"

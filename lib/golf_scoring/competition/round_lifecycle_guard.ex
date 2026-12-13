@@ -147,6 +147,9 @@ defmodule GolfScoring.Competition.RoundLifecycleGuard do
   defp check_event(state, :close_scoring) when state != "live",
     do: {:error, "the event must be live to close scoring"}
 
+  defp check_event(state, :reopen_round) when state in ["completed", "archived", "cancelled"],
+    do: {:error, "cannot reopen a round after the event has ended"}
+
   defp check_event(_, _), do: :ok
 
   defp lock_round(round_id) do
