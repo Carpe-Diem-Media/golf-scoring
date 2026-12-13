@@ -4,6 +4,7 @@ defmodule GolfScoringWeb.Admin.Components do
 
   attr :data, :map, required: true
   attr :requested, :any, required: true
+  attr :course_id, :string, default: nil
 
   def operations(assigns) do
     ~H"""
@@ -45,6 +46,34 @@ defmodule GolfScoringWeb.Admin.Components do
           >Course setup</.link>
           <.link navigate={~p"/admin/events/#{@data.selected.id}/messages"} class={link_style()}>Messages</.link>
         </div>
+        <p :if={@data.courses == []}>Set up a course before creating a round.</p>
+        <.form
+          :if={@data.courses not in [nil, []]}
+          id="create-round"
+          for={%{}}
+          phx-submit="create_round"
+          class="flex flex-wrap items-end gap-3"
+        >
+          <input type="hidden" name="event_id" value={@data.selected.id} />
+          <div class="min-w-0 grow [&_.label]:text-base-content [&_.fieldset]:mb-0">
+            <.input
+              type="select"
+              id="round-course"
+              class="min-h-11 w-full rounded border border-current bg-base-100 px-3 text-base focus-visible:outline-2"
+              name="course_id"
+              label="Course for the new round"
+              prompt="Choose a course"
+              options={@data.courses}
+              value={@course_id}
+              required
+            />
+          </div>
+          <button
+            type="submit"
+            phx-disable-with="Creating…"
+            class="min-h-11 rounded border border-current px-4 font-semibold hover:bg-base-200 focus-visible:outline-2"
+          >Create round</button>
+        </.form>
         <.round_summary
           :for={{row, number} <- Enum.with_index(@data.rounds, 1)}
           row={row}

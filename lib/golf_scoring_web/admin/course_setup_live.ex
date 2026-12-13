@@ -22,6 +22,7 @@ defmodule GolfScoringWeb.Admin.CourseSetupLive do
        |> assign(:page_title, "Course catalog setup")
        |> assign(:current_path, ~p"/admin/events/#{event_uuid}/course-setup")
        |> assign(:event_id, event_uuid)
+       |> assign(:dashboard_path, ~p"/admin?#{[event_id: event_uuid]}")
        |> assign(:round_id, nil)
        |> assign(:can_mutate, true)
        |> assign(:courses, list_active_courses())
@@ -180,16 +181,17 @@ defmodule GolfScoringWeb.Admin.CourseSetupLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash}>
+    <Layouts.app flash={@flash} current_scope={%{staff: @current_staff_user}}>
       <AppShell.staff
         flash={@flash}
         page_title={@page_title}
         eyebrow="Event workspace"
         current_staff_user={@current_staff_user}
         current_path={@current_path}
+        dashboard_path={@dashboard_path}
         event_id={@event_id}
         breadcrumbs={[
-          %{label: "Dashboard", href: ~p"/admin"},
+          %{label: "Dashboard", href: @dashboard_path},
           %{label: "Course setup"}
         ]}
       >
