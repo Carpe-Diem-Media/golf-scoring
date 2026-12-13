@@ -100,6 +100,18 @@ defmodule GolfScoringWeb.Player.EventPortalLive do
                 navigate={~p"/player/rounds/#{row.round}/confirm"}
                 class="inline-block py-3 font-semibold underline focus-visible:outline-2"
               >Confirm or correct Handicap Index</.link>
+              <.link
+                :if={row.verification_group}
+                id={"verify-round-#{row.round}"}
+                href={
+                  ~p"/player/events/#{@current_player_access_grant.event_id}/rounds/#{row.round}/groups/#{row.verification_group}/verify"
+                }
+                class="inline-block min-h-11 py-3 font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
+              >
+                {if row.verification_role == :primary_scorer,
+                  do: "Verify the designated verifier’s score",
+                  else: "Verify group scores"}
+              </.link>
             </article>
           </section>
 
