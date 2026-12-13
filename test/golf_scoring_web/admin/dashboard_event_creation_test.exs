@@ -96,7 +96,7 @@ defmodule GolfScoringWeb.Admin.DashboardEventCreationTest do
   end
 
   test "an empty catalog directs admins to course setup" do
-    event = %{id: Ecto.UUID.generate(), admin?: true, state: :draft}
+    event = %{id: Ecto.UUID.generate(), admin?: true, state: :draft, name: nil}
 
     html =
       render_component(&Components.operations/1,
@@ -104,6 +104,7 @@ defmodule GolfScoringWeb.Admin.DashboardEventCreationTest do
         requested: event.id
       )
 
+    assert html =~ "Cancel this event and all rounds?"
     assert html =~ "Set up a course before creating a round"
     assert html =~ "/admin/events/#{event.id}/course-setup"
     refute html =~ ~s(id="create-round")
