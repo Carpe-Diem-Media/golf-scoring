@@ -56,6 +56,16 @@ defmodule GolfScoring.Scoring.Scorecard do
       change GolfScoring.Scoring.ScorecardQueryReviewGuard
     end
 
+    update :complete_query_review_internal do
+      public? false
+      accept []
+      require_atomic? false
+      atomic_upgrade? false
+
+      change {GolfScoring.Scoring.ScorecardQueryReviewGuard,
+              operation: :complete_query_review_internal}
+    end
+
     update :mark_in_progress_internal do
       public? false
       accept []

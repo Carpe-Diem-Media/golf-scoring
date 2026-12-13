@@ -20,6 +20,7 @@ defmodule GolfScoring.Competition.Services.ChangeSideResult do
   alias GolfScoring.LockProtocol
   alias GolfScoring.Repo
   alias GolfScoring.Scoring.Scorecard
+  alias GolfScoring.Scoring.ScoreQuery
   alias GolfScoring.Scoring.Services.FinalizationReadiness
 
   @gate {__MODULE__, :write}
@@ -134,10 +135,29 @@ defmodule GolfScoring.Competition.Services.ChangeSideResult do
     rules = Repo.all(from r in MysteryHoleRule, where: r.round_id == ^round, select: r.id)
     acquire!(score_row: cards, mystery_hole_rule: rules)
 
+    if result.state == :review_required and action == :mark_ready_to_finalize do
+      complete_query_reviews!(cards)
+    end
+
     case FinalizationReadiness.check_locked_side(event, round, side, result.state) do
       {:ok, values} -> {target, values}
       {:error, reason} -> Repo.rollback(reason)
     end
+  end
+
+  # A terminal decision leaves the card under review. Only clear that hold here,
+  # where a failed readiness check rolls back both the card and side transitions.
+  defp complete_query_reviews!(cards) do
+    Repo.all(
+      from c in Scorecard,
+        join: q in ScoreQuery,
+        on: q.scorecard_id == c.id,
+        where:
+          c.id in ^cards and c.state == :review_required and
+            q.status in [:resolved, :dismissed] and q.resolved_at >= c.updated_at,
+        distinct: true
+    )
+    |> Enum.each(&write!(&1, :complete_query_review_internal, :complete))
   end
 
   defp write!(result, action, target) do
