@@ -81,6 +81,10 @@ defmodule GolfScoringWeb.Router do
 
     sign_in_route(
       path: "/sign-in",
+      overrides: [
+        GolfScoringWeb.Admin.SignInOverrides,
+        AshAuthentication.Phoenix.Overrides.Default
+      ],
       auth_routes_prefix: {:unscoped, "/admin/auth"},
       resources: [GolfScoring.Accounts.StaffUser]
     )
