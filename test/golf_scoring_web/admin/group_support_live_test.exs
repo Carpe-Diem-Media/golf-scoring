@@ -3,6 +3,7 @@ defmodule GolfScoringWeb.Admin.GroupSupportLiveTest do
   import Phoenix.LiveViewTest
   alias GolfScoring.{Accounts, Competition, Repo, Scoring}
   alias GolfScoring.Competition.GroupRoleAssignment
+  alias GolfScoring.Competition.Services.AssignPlayingGroupStart
   alias GolfScoring.Competition.Services.OpenRound
   alias GolfScoring.Scoring.Services.PaperRecoveryFixtures, as: Fixtures
   alias GolfScoringWeb.StandingsFixtures, as: Staff
@@ -296,8 +297,125 @@ defmodule GolfScoringWeb.Admin.GroupSupportLiveTest do
              "Vacancy filled"
   end
 
+  test "a manager witnesses the next tee and accepts an audited withdrawal", %{conn: conn, f: f} do
+    {:ok, before_play, _} = live(conn, path(f))
+    refute has_element?(before_play, "#observe-withdrawal")
+    start_play(f)
+    Staff.role!(f, "competition_manager", "active")
+    {:ok, view, _} = live(conn, path(f))
+    assert has_element?(view, "#observe-withdrawal", "hole 2")
+    scorer = hd(f.entries)
+    observe(view, scorer)
+    assert has_element?(view, "#confirm-withdrawal", "Second tee")
+    assert Repo.get!(Competition.RoundEntry, scorer.id).participation_status == :active
+    assert view |> form("#confirm-withdrawal") |> render_submit() =~ "Withdrawal recorded"
+    assert has_element?(view, "#fill-primary_scorer")
+    refute has_element?(view, "#observe-withdrawal option[value='#{scorer.id}']")
+    assert Repo.get!(Competition.RoundEntry, scorer.id).participation_status == :withdrawn
+
+    assert [[actor, "Left the course", attestation]] =
+             Repo.query!(
+               "SELECT actor_staff_user_id::text, reason, context->'attestation' FROM audit_events WHERE action = 'accept_round_entry_withdrawal' AND context->>'round_entry_id' = $1",
+               [scorer.id]
+             ).rows
+
+    assert actor == f.admin.id
+    assert attestation["observation_location"] == "Second tee"
+    assert attestation["effective_round_hole_id"] == Enum.at(f.route, 1).id
+    assert attestation["confirms_unplayed"]
+  end
+
+  test "a shotgun start on 18 wraps to hole 1 and cancellation discards the observation", %{
+    conn: conn,
+    f: f
+  } do
+    Fixtures.set_round_state!(f.round, :draft)
+    last = List.last(f.route)
+
+    {:ok, _} =
+      AssignPlayingGroupStart.run(
+        f.admin,
+        f.event.id,
+        f.round.id,
+        f.group.id,
+        last.id,
+        1
+      )
+
+    start_play(%{f | start_hole: last})
+    {:ok, view, _} = live(conn, path(f))
+    assert has_element?(view, "#observe-withdrawal", "hole 1.")
+
+    view
+    |> form("#observe-withdrawal",
+      entry_id: hd(f.entries).id,
+      location: "First tee",
+      reason: "Left the course",
+      witnessed: true
+    )
+    |> render_submit()
+
+    view |> element("#confirm-withdrawal button", "Cancel") |> render_click()
+    refute has_element?(view, "#confirm-withdrawal")
+    assert Repo.get!(Competition.RoundEntry, hd(f.entries).id).participation_status == :active
+  end
+
+  test "a new score invalidates the observation instead of advancing the withdrawal", %{
+    conn: conn,
+    f: f
+  } do
+    start_play(f)
+    {:ok, view, _} = live(conn, path(f))
+    scorer = hd(f.entries)
+    observe(view, scorer)
+    Staff.submit(f, f.group, f.entries, Enum.at(f.route, 1), 1)
+    assert view |> form("#confirm-withdrawal") |> render_submit() =~ "Withdrawal not recorded"
+    assert has_element?(view, "#observe-withdrawal", "hole 3")
+    assert Repo.get!(Competition.RoundEntry, scorer.id).participation_status == :active
+  end
+
+  test "staff need a direct observation and current authority to withdraw a player", %{
+    conn: conn,
+    f: f
+  } do
+    start_play(f)
+    {:ok, view, _} = live(conn, path(f))
+    scorer = hd(f.entries)
+
+    view
+    |> form("#observe-withdrawal",
+      entry_id: scorer.id,
+      location: "Second tee",
+      reason: "Left the course"
+    )
+    |> render_submit()
+
+    refute has_element?(view, "#confirm-withdrawal")
+    observe(view, scorer)
+    Staff.role!(f, "scoring_support", "active")
+    assert view |> form("#confirm-withdrawal") |> render_submit() =~ "Withdrawal not recorded"
+    refute has_element?(view, "#observe-withdrawal")
+    assert Repo.get!(Competition.RoundEntry, scorer.id).participation_status == :active
+  end
+
+  defp observe(view, entry) do
+    view
+    |> form("#observe-withdrawal",
+      entry_id: entry.id,
+      reason: "Left the course",
+      location: "Second tee",
+      witnessed: true
+    )
+    |> render_submit()
+  end
+
   defp withdraw_holder(f, role) do
-    [scorer, verifier | _] = f.entries
+    start_play(f)
+    withdraw(f, Enum.at(f.entries, if(role == :primary_scorer, do: 0, else: 1)))
+  end
+
+  defp start_play(f) do
+    verifier = Enum.at(f.entries, 1)
     Fixtures.set_round_state!(f.round, :draft)
 
     {:ok, _} =
@@ -311,7 +429,6 @@ defmodule GolfScoringWeb.Admin.GroupSupportLiveTest do
 
     Fixtures.set_round_state!(f.round, :scoring_open)
     Staff.submit(f, f.group, f.entries, f.start_hole, 0)
-    withdraw(f, if(role == :primary_scorer, do: scorer, else: verifier))
   end
 
   defp withdraw(f, holder) do
