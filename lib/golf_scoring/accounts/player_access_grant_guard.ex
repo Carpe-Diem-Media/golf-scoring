@@ -21,6 +21,24 @@ defmodule GolfScoring.Accounts.PlayerAccessGrantGuard do
     )
   end
 
+  # Hold the event before locking a grant, in the same order as cancellation and reissue.
+  # Shared locks let separate groups submit concurrently.
+  def lock_portal_for_grant(grant_id) do
+    event_id =
+      Repo.one(
+        from g in PlayerAccessGrant,
+          join: e in Event,
+          on: e.id == g.event_id,
+          where: g.id == ^grant_id,
+          select: e.id,
+          lock: fragment("FOR SHARE OF ?", e)
+      )
+
+    if event_id && portal_available?(Repo, event_id),
+      do: :ok,
+      else: {:error, :invalid_player_session}
+  end
+
   def require_portal(repo, event_id) do
     if portal_available?(repo, event_id), do: :ok, else: {:error, :portal_unavailable}
   end

@@ -77,6 +77,7 @@ defmodule GolfScoring.Scoring.Services.VerifyHoleResult do
 
   defp lock_actor(%PlayerAccessGrant{id: id}, event_id, :verify) do
     with {:ok, id} <- Ecto.UUID.cast(id),
+         :ok <- PlayerAccessGrantGuard.lock_portal_for_grant(id),
          [[player_id, state, expires_at]] <-
            Repo.query!(
              "SELECT player_id::text, state, expires_at FROM player_access_grants WHERE id = $1::uuid AND event_id = $2::uuid FOR UPDATE",

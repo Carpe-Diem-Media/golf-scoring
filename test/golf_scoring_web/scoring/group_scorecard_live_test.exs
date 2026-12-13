@@ -210,6 +210,30 @@ defmodule GolfScoringWeb.Scoring.GroupScorecardLiveTest do
     assert Ash.get!(PlayingGroup, setup.group.id, authorize?: false).scoring_revision == 1
   end
 
+  test "cancellation stops a mounted scorer from recording a queued hole", %{conn: conn} do
+    setup = PaperRecoveryFixtures.setup_submit_fixture!(2)
+    {view, _} = open_scorecard!(conn, setup)
+    params = hole_params(setup, 0, hd(setup.route).id)
+    {:ok, _} = Competition.cancel_event(setup.event, actor: setup.admin)
+
+    {response, _} = submit_queued_hole!(view, setup, params)
+
+    assert response.status == :rejected
+    assert hole_submissions(setup) == []
+    assert hole_results(setup) == []
+    assert Repo.get!(PlayingGroup, setup.group.id).scoring_revision == 0
+  end
+
+  test "cancellation stops a mounted scorer from retrieving an accepted receipt", %{conn: conn} do
+    setup = PaperRecoveryFixtures.setup_submit_fixture!(2)
+    {view, _} = open_scorecard!(conn, setup)
+    params = hole_params(setup, 0, hd(setup.route).id)
+    {%{status: :accepted}, _} = submit_queued_hole!(view, setup, params)
+    {:ok, _} = Competition.cancel_event(setup.event, actor: setup.admin)
+    {%{status: :rejected}, _} = resolve_queued_hole!(view, setup, params)
+    assert length(hole_submissions(setup)) == 1
+  end
+
   test "receipt resolution rejects a closed round without changing scores", %{conn: conn} do
     setup = PaperRecoveryFixtures.setup_submit_fixture!(2)
     {view, _html} = open_scorecard!(conn, setup)

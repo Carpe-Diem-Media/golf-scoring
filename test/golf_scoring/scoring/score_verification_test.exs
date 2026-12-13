@@ -15,6 +15,14 @@ defmodule GolfScoring.Scoring.ScoreVerificationTest do
   alias GolfScoring.Scoring.Scorecard
   alias GolfScoring.Scoring.Services.PaperRecoveryFixtures
 
+  test "cancellation prevents certification from an existing player session" do
+    f = fixture!(3)
+    {:ok, _} = Competition.cancel_event(f.event, actor: f.admin)
+
+    assert {:error, :invalid_player_session} =
+             verify(f, f.verifier_grant, f.scorer_result, f.verifier_assignment)
+  end
+
   test "designated verifier certifies another player's current revision" do
     f = fixture!(3)
 
