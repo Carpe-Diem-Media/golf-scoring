@@ -87,6 +87,22 @@ defmodule GolfScoringWeb.Admin.DashboardLiveTest do
       assert Repo.get!(Competition.Round, f.round.id).state == :ready
     end
 
+    test "a legacy cancellation does not claim that its ready round was cancelled", %{
+      conn: conn,
+      f: f,
+      path: path
+    } do
+      assign_verifier(f)
+      {:ok, _} = Competition.mark_round_ready(f.admin, f.event.id, f.round.id)
+      Repo.update!(Ecto.Changeset.change(f.event, state: :cancelled))
+
+      {:ok, view, _} = live(conn, path)
+      assert has_element?(view, "#event-cancelled", "Event cancelled")
+      refute has_element?(view, "#event-cancelled", "All rounds are cancelled")
+      refute has_element?(view, "#operations-#{f.round.id}")
+      assert Repo.get!(Competition.Round, f.round.id).state == :ready
+    end
+
     test "a cancelled event cannot be opened from a previously ready dashboard", %{
       conn: conn,
       f: f,

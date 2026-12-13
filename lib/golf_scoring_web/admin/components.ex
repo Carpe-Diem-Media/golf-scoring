@@ -37,7 +37,7 @@ defmodule GolfScoringWeb.Admin.Components do
         </div>
       </nav>
       <p :if={@data.selected && @data.selected.state == :cancelled} id="event-cancelled" role="status">
-        Event cancelled. All rounds are cancelled. Scores are preserved and results are no longer official.
+        Event cancelled. Player access is closed.
       </p>
       <div :if={@data.selected && @data.selected.state != :cancelled} class="space-y-6">
         <p :if={@data.rounds == []}>No rounds have been added to this event.</p>
