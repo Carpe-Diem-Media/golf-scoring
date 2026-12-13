@@ -189,7 +189,7 @@ defmodule GolfScoringWeb.Admin.CourseSetupLive do
         current_path={@current_path}
         event_id={@event_id}
         breadcrumbs={[
-          %{label: "Dashboard", href: ~p"/admin"},
+          %{label: "Dashboard", href: ~p"/admin?#{[event_id: @event_id]}"},
           %{label: "Course setup"}
         ]}
       >

@@ -8,7 +8,9 @@ defmodule GolfScoringWeb.Admin.DashboardEventCreationTest do
   alias GolfScoring.Accounts.StaffUser
   alias GolfScoring.Audit.AuditEvent
   alias GolfScoring.Competition.Event
+  alias GolfScoring.Competition.Round
   alias GolfScoring.Repo
+  alias GolfScoringWeb.Admin.Components
 
   require Ash.Query
 
@@ -61,6 +63,86 @@ defmodule GolfScoringWeb.Admin.DashboardEventCreationTest do
              |> Ash.read!(authorize?: false)
 
     assert audit.actor_staff_user_id == admin.id
+  end
+
+  test "an empty catalog directs admins to course setup" do
+    event = %{id: Ecto.UUID.generate(), admin?: true}
+
+    html =
+      render_component(&Components.operations/1,
+        data: %{selected: event, events: [], rounds: [], courses: []},
+        requested: event.id
+      )
+
+    assert html =~ "Set up a course before creating a round"
+    assert html =~ "/admin/events/#{event.id}/course-setup"
+    refute html =~ ~s(id="create-round")
+  end
+
+  test "an admin can return from course setup and start a draft for the selected event", %{
+    conn: conn
+  } do
+    admin = create_system_admin!()
+    conn = authenticate(conn, admin.email)
+    {:ok, dashboard, _} = live(conn, "/admin")
+    render_click(element(dashboard, "#create-event-button"))
+    %{event_id: event_id} = Repo.get_by!(EventStaffAssignment, staff_user_id: admin.id)
+    name = "Pilot Links #{Ecto.UUID.generate()}"
+
+    {:ok, setup, _} =
+      dashboard |> element("#last-created-event a") |> render_click() |> follow_redirect(conn)
+
+    setup
+    |> form("#course-create-form", course: %{name: name, location: "Cape Town"})
+    |> render_submit()
+
+    course = Repo.get_by!(GolfScoring.GolfCatalog.Course, name: name)
+
+    {:ok, view, _} =
+      setup
+      |> element("#staff-breadcrumbs a")
+      |> render_click()
+      |> follow_redirect(conn, "/admin?event_id=#{event_id}")
+
+    assert has_element?(view, "#create-round option", name)
+
+    assert render_submit(view, "create_round", %{
+             "event_id" => Ecto.UUID.generate(),
+             "course_id" => course.id
+           }) =~ "Could not create"
+
+    refute Repo.get_by(Round, event_id: event_id)
+
+    result = view |> form("#create-round", course_id: course.id) |> render_submit()
+    round = Repo.get_by!(Round, event_id: event_id)
+    assert {round.state, round.event_id, round.course_id} == {:draft, event_id, course.id}
+
+    assert {:ok, setup, _} =
+             follow_redirect(result, conn, "/admin/events/#{event_id}/rounds/#{round.id}/setup")
+
+    assert has_element?(setup, "#round-state", "draft")
+  end
+
+  test "a course archived after loading the dashboard cannot be used", %{conn: conn} do
+    admin = create_system_admin!()
+    conn = authenticate(conn, admin.email)
+    {:ok, view, _} = live(conn, "/admin")
+    render_click(element(view, "#create-event-button"))
+    %{event_id: event_id} = Repo.get_by!(EventStaffAssignment, staff_user_id: admin.id)
+
+    {:ok, course} =
+      GolfScoring.GolfCatalog.create_course(event_id, %{name: "Old Links", location: "ZA"},
+        actor: admin
+      )
+
+    render_click(view, "refresh")
+    Repo.query!("UPDATE courses SET status='archived' WHERE id=$1", [Ecto.UUID.dump!(course.id)])
+
+    assert view |> form("#create-round", course_id: course.id) |> render_submit() =~
+             "Could not create"
+
+    refute Repo.get_by(Round, event_id: event_id)
+    refute has_element?(view, "#create-round option[value='#{course.id}']")
   end
 
   test "ordinary active staff cannot create an Event from the admin dashboard", %{conn: conn} do

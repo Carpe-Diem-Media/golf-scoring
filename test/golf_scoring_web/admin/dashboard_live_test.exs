@@ -64,6 +64,14 @@ defmodule GolfScoringWeb.Admin.DashboardLiveTest do
     assert has_element?(view, "#event-operations", "No rounds have been added")
     assert has_element?(view, "a[href='/admin/events/#{event.id}/messages']")
     refute has_element?(view, "a[href$='/course-setup']")
+    refute has_element?(view, "#create-round")
+
+    assert render_submit(view, "create_round", %{
+             "event_id" => event.id,
+             "course_id" => f.round.course_id
+           }) =~ "Could not create"
+
+    refute Repo.get_by(Competition.Round, event_id: event.id)
     refute has_element?(view, "#operations-#{f.round.id}")
   end
 

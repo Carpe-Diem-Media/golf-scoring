@@ -4,6 +4,7 @@ defmodule GolfScoringWeb.Admin.DashboardLive do
   use GolfScoringWeb, :live_view
 
   alias GolfScoring.Accounts.StaffUser
+  alias GolfScoring.Competition
   alias GolfScoring.Competition.Services.CreateEvent
   alias GolfScoring.Competition.Services.EventOperations
   alias GolfScoring.Repo
@@ -37,6 +38,7 @@ defmodule GolfScoringWeb.Admin.DashboardLive do
 
     assign(socket,
       data: data,
+      course_id: nil,
       requested: requested,
       event_id: if(data.selected && data.selected.admin?, do: data.selected.id)
     )
@@ -44,6 +46,28 @@ defmodule GolfScoringWeb.Admin.DashboardLive do
 
   @impl true
   def handle_event("refresh", _, socket), do: {:noreply, load(socket, socket.assigns.requested)}
+
+  def handle_event("create_round", params, socket) do
+    %{event_id: event_id, current_staff_user: staff, data: data} = socket.assigns
+    course_id = if is_binary(params["course_id"]), do: params["course_id"]
+
+    with true <- is_binary(event_id) and params["event_id"] == event_id,
+         true <- List.keymember?(data.courses || [], course_id, 1),
+         {:ok, round} <- Competition.create_round(event_id, course_id, actor: staff) do
+      {:noreply,
+       push_navigate(socket, to: ~p"/admin/events/#{event_id}/rounds/#{round.id}/setup")}
+    else
+      _ ->
+        {:noreply,
+         socket
+         |> load(socket.assigns.requested || event_id)
+         |> assign(:course_id, course_id)
+         |> put_flash(
+           :error,
+           "Could not create the round. Check your event access and course selection."
+         )}
+    end
+  end
 
   def handle_event("create_event", _params, socket) do
     staff = Repo.get!(StaffUser, socket.assigns.current_staff_user.id)
@@ -77,7 +101,7 @@ defmodule GolfScoringWeb.Admin.DashboardLive do
         breadcrumbs={[%{label: "Dashboard"}]}
       >
         <section id="admin-dashboard" class="space-y-6">
-          <Components.operations data={@data} requested={@requested} />
+          <Components.operations data={@data} requested={@requested} course_id={@course_id} />
           <div class="max-w-3xl border-t border-base-300 pt-6">
             <h2 class="text-lg font-semibold">Event creation</h2>
             <p class="mt-2 text-sm text-base-content/70">

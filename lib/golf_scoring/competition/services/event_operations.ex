@@ -1,5 +1,5 @@
 defmodule GolfScoring.Competition.Services.EventOperations do
-  @moduledoc "Manager-only counts for the staff dashboard. No player or rule data leaves this read."
+  @moduledoc "Manager-only counts and Event Admin course choices for the staff dashboard. No player or rule data leaves this read."
   import Ecto.Query
   alias GolfScoring.Accounts.{EventStaffAssignment, StaffUser}
   alias GolfScoring.Competition.{Event, Round, RoundEntry}
@@ -37,9 +37,22 @@ defmodule GolfScoring.Competition.Services.EventOperations do
     %{
       events: events,
       selected: selected,
+      courses: round_courses(selected),
       rounds: if(selected, do: rounds(actor, selected.id), else: [])
     }
   end
+
+  defp round_courses(%{admin?: true, state: state}) when state in [:draft, :published, :live] do
+    Repo.all(
+      from c in Course,
+        where: c.status == :active,
+        order_by: [c.name, c.location, c.id],
+        select: {c.name, c.location, c.id}
+    )
+    |> Enum.map(fn {name, location, id} -> {"#{name} (#{location})", id} end)
+  end
+
+  defp round_courses(_), do: nil
 
   defp rounds(actor, event) do
     Repo.all(
