@@ -119,6 +119,7 @@ body {
   overflow-wrap: anywhere;
 }
 
+#group-assignment button:active,
 #group-support button:active,
 #admin-dashboard button:active,
 #registration button:active,
@@ -128,6 +129,7 @@ body {
   color: var(--color-base-100);
 }
 
+#group-assignment button:disabled,
 #group-support button:disabled,
 #admin-dashboard button:disabled,
 #registration button:disabled,
@@ -137,4 +139,10 @@ body {
   color: var(--color-base-content);
   border-style: dashed;
   cursor: wait;
+}
+
+body:has(#group-assignment) #flash-info .alert {
+  background: var(--color-base-100);
+  color: var(--color-base-content);
+  border-color: currentColor;
 }

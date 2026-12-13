@@ -66,6 +66,7 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLiveTest do
 
   test "replacement side UI shows only current starters on a partnership side", %{conn: conn} do
     setup = seed_group_setup!()
+    [e1, e2] = for _ <- 1..2, do: add_entry!(setup, "Taylor")
     conn = authenticate(conn, setup.admin.email)
 
     {:ok, view, _html} =
@@ -79,14 +80,34 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLiveTest do
     [side_id | _] =
       Regex.scan(~r/id="competition-side-([0-9a-f-]+)"/, html) |> Enum.map(fn [_, id] -> id end)
 
-    [e1, e2] = for _ <- 1..2, do: add_entry!(setup)
+    for entry <- [e1, e2] do
+      assert has_element?(
+               view,
+               "#unassigned-entry-#{entry.id}",
+               "Sam Taylor (#{String.slice(entry.id, 0, 8)})"
+             )
+    end
 
-    render_submit(element(view, "#set-side-membership-form-#{side_id}"), %{
-      "side" => %{"side_id" => side_id, "entry_ids" => "#{e1.id},#{e2.id}"}
-    })
+    assert view
+           |> form("#set-side-membership-form-#{side_id}", side: %{entry_ids: [e1.id]})
+           |> render_submit() =~ "Choose two players"
 
-    assert render(view) =~ e1.id
-    assert render(view) =~ e2.id
+    assert view
+           |> form("#set-side-membership-form-#{side_id}", side: %{entry_ids: [e1.id, e2.id]})
+           |> render_submit() =~ "membership saved"
+
+    for entry <- [e1, e2] do
+      assert has_element?(
+               view,
+               "#competition-side-members-#{side_id} [data-entry-id='#{entry.id}']",
+               "Sam Taylor"
+             )
+
+      assert has_element?(
+               view,
+               "#set-side-membership-form-#{side_id} input[value='#{entry.id}'][checked]"
+             )
+    end
 
     replacement_player =
       Player
@@ -108,9 +129,13 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLiveTest do
     {:ok, view, _html} =
       live(conn, ~p"/admin/events/#{setup.event.id}/rounds/#{setup.round.id}/groups")
 
-    side_html = render(view)
-    refute side_html =~ "Entry #{e1.id}"
-    assert side_html =~ e2.id
+    refute has_element?(view, "#competition-side-members-#{side_id} [data-entry-id='#{e1.id}']")
+
+    assert has_element?(
+             view,
+             "#competition-side-members-#{side_id} [data-entry-id='#{e2.id}']",
+             "Sam Taylor"
+           )
   end
 
   test "registration staff is denied", %{conn: conn} do
@@ -134,6 +159,8 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLiveTest do
     render_click(element(view, "#create-playing-group-button"))
     html = render(view)
     assert html =~ "playing-group-"
+    assert has_element?(view, "select option[value='#{entry.id}']", "Sam Player")
+    assert has_element?(view, "#group-list a[href$='/support']", "Scoring roles")
 
     [group_id | _] =
       Regex.scan(~r/id="playing-group-([0-9a-f-]+)"/, html)
@@ -143,7 +170,11 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLiveTest do
       "assignment" => %{"entry_id" => entry.id, "group_id" => group_id}
     })
 
-    assert has_element?(view, "#group-members-#{group_id}", entry.id)
+    assert has_element?(
+             view,
+             "#group-members-#{group_id} [data-entry-id='#{entry.id}']",
+             "Sam Player"
+           )
 
     render_submit(element(view, "#assign-start-form-#{group_id}"), %{
       "start" => %{
@@ -242,14 +273,28 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLiveTest do
       "assignment" => %{"entry_id" => entry.id, "group_id" => group_a}
     })
 
-    assert has_element?(view, "#group-members-#{group_a}", entry.id)
+    assert has_element?(
+             view,
+             "#group-members-#{group_a} [data-entry-id='#{entry.id}']",
+             "Sam Player"
+           )
 
     render_submit(element(view, "#assign-entry-form-#{group_b}"), %{
       "assignment" => %{"entry_id" => entry.id, "group_id" => group_b}
     })
 
-    refute has_element?(view, "#group-members-#{group_a}", entry.id)
-    assert has_element?(view, "#group-members-#{group_b}", entry.id)
+    refute has_element?(
+             view,
+             "#group-members-#{group_a} [data-entry-id='#{entry.id}']",
+             "Sam Player"
+           )
+
+    assert has_element?(
+             view,
+             "#group-members-#{group_b} [data-entry-id='#{entry.id}']",
+             "Sam Player"
+           )
+
     assert entry_playing_group_id(entry.id) == group_b
   end
 
@@ -278,7 +323,13 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLiveTest do
       live(conn, ~p"/admin/events/#{setup.event.id}/rounds/#{setup.round.id}/groups")
 
     assert has_element?(view, "#group-member-count-#{group_id}", "Members: 0 / 4")
-    refute has_element?(view, "#group-members-#{group_id}", entry.id)
+
+    refute has_element?(
+             view,
+             "#group-members-#{group_id} [data-entry-id='#{entry.id}']",
+             "Sam Player"
+           )
+
     refute render(view) =~ "Members: 2 / 4"
   end
 
@@ -355,12 +406,12 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLiveTest do
     %{event: event, admin: admin, round: round, hole_14: hole_14}
   end
 
-  defp add_entry!(setup) do
+  defp add_entry!(setup, surname \\ "Player#{System.unique_integer([:positive])}") do
     player =
       GolfScoring.Competition.Player
       |> Changeset.for_create(:create_internal, %{
         first_name: "Sam",
-        surname: "Player#{System.unique_integer([:positive])}"
+        surname: surname
       })
       |> Ash.create!(authorize?: false)
 

@@ -1,5 +1,7 @@
 defmodule GolfScoringWeb.Admin.GroupSupportLive do
   use GolfScoringWeb, :live_view
+  alias GolfScoring.Accounts.Checks.ActiveEventRole
+  alias GolfScoring.Competition
   alias GolfScoring.Competition.Services.HandoverGroupRole
   alias GolfScoring.Scoring.Services.GroupSupport
 
@@ -20,10 +22,33 @@ defmodule GolfScoringWeb.Admin.GroupSupportLive do
 
   defp refresh(socket) do
     a = socket.assigns
-    assign(socket, :data, GroupSupport.load(a.staff, a.event, a.round, a.group))
+    data = GroupSupport.load(a.staff, a.event, a.round, a.group)
+
+    can_assign =
+      is_map(data) and data.round_state in [:draft, :ready] and
+        ActiveEventRole.authorized?(a.staff.id, a.event, [:event_admin, :competition_manager])
+
+    assign(socket, data: data, can_assign: can_assign)
   end
 
   @impl true
+  def handle_event(
+        "assign_role",
+        %{"role" => role, "entry_id" => entry},
+        %{assigns: %{can_assign: true} = a} = socket
+      )
+      when role in ["primary_scorer", "designated_verifier"] do
+    notice =
+      with true <- List.keymember?(a.data.options, entry, 1),
+           {:ok, _} <- assign_role(role, a, entry) do
+        "Role assigned."
+      else
+        _ -> "No change made. Check the current roles and available players."
+      end
+
+    {:noreply, socket |> assign(:notice, notice) |> refresh()}
+  end
+
   def handle_event(
         "handover",
         %{"assignment" => id, "replacement" => replacement},
@@ -54,6 +79,12 @@ defmodule GolfScoringWeb.Admin.GroupSupportLive do
   end
 
   def handle_event(_, _, socket), do: {:noreply, socket |> assign(:notice, nil) |> refresh()}
+
+  defp assign_role("primary_scorer", a, entry),
+    do: Competition.assign_primary_scorer(a.staff, a.event, a.round, a.group, entry)
+
+  defp assign_role("designated_verifier", a, entry),
+    do: Competition.assign_designated_verifier(a.staff, a.event, a.round, a.group, entry)
 
   @impl true
   def render(assigns) do
@@ -110,7 +141,7 @@ defmodule GolfScoringWeb.Admin.GroupSupportLive do
               </p>
               <button phx-click="refresh" class={control()}>Refresh status</button>
             </section>
-            <p>
+            <p :if={Enum.any?(@data.members, & &1.role)}>
               Handing over a role invalidates queued work from the old assignment. Check for unsent scores on the previous device first.
             </p>
             <p :if={@notice} role="status">{@notice}</p>
@@ -146,6 +177,32 @@ defmodule GolfScoringWeb.Admin.GroupSupportLive do
                 <p :if={@data.options == []}>No eligible replacement available.</p>
               <% else %>
                 <p>Unassigned</p>
+                <.form
+                  :if={@can_assign and @data.options != []}
+                  id={"assign-#{role}"}
+                  for={%{}}
+                  phx-submit="assign_role"
+                  class="max-w-md space-y-3"
+                >
+                  <input type="hidden" name="role" value={role} />
+                  <.input
+                    type="select"
+                    label={"Choose a #{Phoenix.Naming.humanize(role) |> String.downcase()}"}
+                    name="entry_id"
+                    id={"initial-#{role}"}
+                    value=""
+                    prompt="Choose a player"
+                    options={@data.options}
+                    required
+                    class="block w-full min-h-11 rounded border border-current bg-base-100 px-3 focus-visible:outline-2"
+                  />
+                  <button class={control()} phx-disable-with="Assigning…">
+                    Assign {if role == :primary_scorer, do: "scorer", else: "verifier"}
+                  </button>
+                </.form>
+                <p :if={@can_assign and @data.options == []}>
+                  Add another eligible player to this group.
+                </p>
               <% end %>
             </section>
           </div>

@@ -11,6 +11,8 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLive do
   alias GolfScoring.Competition.CompetitionSide
   alias GolfScoring.Competition.CompetitionSideMembership
   alias GolfScoring.Competition.CompetitionSideResult
+  alias GolfScoring.Competition.EntryNames
+  alias GolfScoring.Competition.Player
   alias GolfScoring.Competition.PlayingGroup
   alias GolfScoring.Competition.PlayingGroupReadiness
   alias GolfScoring.Competition.Round
@@ -146,7 +148,7 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLive do
 
   def handle_event(
         "set_side_membership",
-        %{"side" => %{"side_id" => side_id, "entry_ids" => entry_ids_raw}},
+        %{"side" => %{"side_id" => side_id} = side},
         socket
       ) do
     staff = Repo.get!(StaffUser, socket.assigns.current_staff_user.id)
@@ -154,8 +156,10 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLive do
     event_id = socket.assigns.event_id
     competition = socket.assigns.round_competition
 
-    with {:ok, side_uuid} <- InputParsing.parse_uuid(side_id),
-         {:ok, entry_ids} <- parse_entry_id_list(entry_ids_raw) do
+    with %RoundCompetition{} <- competition,
+         {:ok, side_uuid} <- InputParsing.parse_uuid(side_id),
+         ids when is_list(ids) <- Map.get(side, "entry_ids", []),
+         {:ok, entry_ids} <- InputParsing.parse_uuids(ids) do
       case SetSideMembership.run(
              staff,
              event_id,
@@ -181,11 +185,22 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLive do
              "Side membership cannot change while the Round is #{state}."
            )}
 
+        {:error, :invalid_side_cardinality} ->
+          {:noreply,
+           put_flash(
+             socket,
+             :error,
+             "Choose two players per partnership or one per solo side. Check any side they are leaving."
+           )}
+
+        {:error, :competition_side_split_across_groups} ->
+          {:noreply, put_flash(socket, :error, "Partners must play in the same group.")}
+
         {:error, _} ->
           {:noreply, put_flash(socket, :error, "Could not save competition side membership.")}
       end
     else
-      {:error, :invalid_input} ->
+      _ ->
         {:noreply, put_flash(socket, :error, "Side and entries must be valid values.")}
     end
   end
@@ -311,7 +326,7 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash}>
+    <Layouts.app flash={@flash} current_scope={%{staff: @current_staff_user}}>
       <AppShell.staff
         flash={@flash}
         page_title={@page_title}
@@ -327,7 +342,10 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLive do
           %{label: "Groups"}
         ]}
       >
-        <section id="group-assignment" class="space-y-6">
+        <section
+          id="group-assignment"
+          class="space-y-6 [overflow-wrap:anywhere] [&_.label]:text-base-content [&_.fieldset]:min-w-0"
+        >
           <p id="round-state" class="sr-only">State: {@round.state}</p>
           <p class="text-sm text-base-content/70">
             Physical Playing Groups are separate from Competition Sides.
@@ -348,7 +366,7 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLive do
                 id="configure-round-competition-button"
                 type="button"
                 phx-click="configure_competition"
-                class="btn btn-outline btn-sm"
+                class={control()}
               >
                 Configure primary competition
               </button>
@@ -364,9 +382,9 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLive do
                   id="enable-solo-sides-button"
                   type="button"
                   phx-click="enable_solo_sides"
-                  class="btn btn-outline btn-sm"
+                  class={control()}
                 >
-                  Enable intentional solo sides
+                  Enable solo sides
                 </button>
               <% end %>
 
@@ -377,7 +395,7 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLive do
                     type="button"
                     phx-click="create_competition_side"
                     phx-value-formation="partnership"
-                    class="btn btn-sm btn-outline"
+                    class={control()}
                   >
                     Add partnership side
                   </button>
@@ -387,9 +405,9 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLive do
                       type="button"
                       phx-click="create_competition_side"
                       phx-value-formation="solo"
-                      class="btn btn-sm btn-outline"
+                      class={control()}
                     >
-                      Add intentional solo side
+                      Add solo side
                     </button>
                   <% end %>
                 </div>
@@ -408,7 +426,9 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLive do
                     SideResult: {side.result_state}
                   </p>
                   <ul id={"competition-side-members-#{side.id}"} class="text-sm list-disc pl-5">
-                    <li :for={member_id <- side.member_ids}>Entry {member_id}</li>
+                    <li :for={member_id <- side.member_ids} data-entry-id={member_id}>
+                      {@entry_names[member_id]}
+                    </li>
                   </ul>
 
                   <%= if @can_mutate do %>
@@ -419,14 +439,30 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLive do
                       class="flex flex-wrap gap-2 items-end"
                     >
                       <input type="hidden" name="side[side_id]" value={side.id} />
-                      <.input
-                        id={"set-side-membership-entries-#{side.id}"}
-                        name="side[entry_ids]"
-                        type="text"
-                        label="Current starter entry IDs (comma-separated)"
-                        value={Enum.join(side.member_ids, ",")}
-                      />
-                      <button type="submit" class="btn btn-sm btn-outline">Save side membership</button>
+                      <fieldset class="w-full min-w-0">
+                        <legend class="font-semibold">
+                          {if side.formation == :solo,
+                            do: "Choose one player",
+                            else: "Choose two players"}
+                        </legend>
+                        <p :if={@eligible_starters == []}>No starters available.</p>
+                        <div class="grid max-h-56 overflow-y-auto sm:grid-cols-2">
+                          <label
+                            :for={entry <- @eligible_starters}
+                            class="flex min-h-11 cursor-pointer items-center gap-3 px-1"
+                          >
+                            <input
+                              type="checkbox"
+                              name="side[entry_ids][]"
+                              value={entry.id}
+                              checked={entry.id in side.member_ids}
+                              class="size-5 shrink-0 accent-current focus-visible:outline-2"
+                            />
+                            {entry.name}
+                          </label>
+                        </div>
+                      </fieldset>
+                      <button type="submit" class={control()} disabled={@eligible_starters == []}>Save side membership</button>
                     </.form>
                   <% end %>
                 </article>
@@ -442,7 +478,7 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLive do
                   id="create-playing-group-button"
                   type="button"
                   phx-click="create_group"
-                  class="btn btn-primary btn-sm"
+                  class={control()}
                 >
                   Create empty group
                 </button>
@@ -453,7 +489,7 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLive do
               <h2 class="text-lg font-semibold">Unassigned entries</h2>
               <ul class="mt-2 space-y-1 text-sm">
                 <li :for={entry <- @unassigned_entries} id={"unassigned-entry-#{entry.id}"}>
-                  Entry {entry.id}
+                  {entry.name}
                 </li>
               </ul>
             </div>
@@ -469,7 +505,7 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLive do
                   <p id={"group-member-count-#{group.id}"} class="text-sm text-base-content/70">
                     Members: {group.member_count} / {PlayingGroupReadiness.setup_capacity_max()}
                     <%= if not group.setup_complete? do %>
-                      <span id={"group-incomplete-#{group.id}"} class="text-warning">
+                      <span id={"group-incomplete-#{group.id}"} class="font-medium text-base-content">
                         · Incomplete setup
                       </span>
                     <% end %>
@@ -481,10 +517,18 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLive do
                 </p>
 
                 <ul id={"group-members-#{group.id}"} class="text-sm list-disc pl-5">
-                  <li :for={member_id <- group.member_ids}>Entry {member_id}</li>
+                  <li :for={member_id <- group.member_ids} data-entry-id={member_id}>
+                    {@entry_names[member_id]}
+                  </li>
                 </ul>
 
                 <%= if @can_mutate do %>
+                  <.link
+                    navigate={
+                      ~p"/admin/events/#{@event_id}/rounds/#{@round_id}/groups/#{group.id}/support"
+                    }
+                    class="inline-block py-2 underline underline-offset-4 focus-visible:outline-2"
+                  >Scoring roles</.link>
                   <.form
                     id={"assign-entry-form-#{group.id}"}
                     for={%{}}
@@ -496,12 +540,13 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLive do
                       id={"assign-entry-select-#{group.id}"}
                       name="assignment[entry_id]"
                       type="select"
-                      label="Assign entry"
+                      class={field_style()}
+                      label="Assign player"
                       value=""
                       options={movable_entry_options(@eligible_starters, group.id)}
-                      prompt="Select entry"
+                      prompt="Select player"
                     />
-                    <button type="submit" class="btn btn-sm btn-outline">Assign</button>
+                    <button type="submit" class={control()}>Assign</button>
                   </.form>
 
                   <.form
@@ -515,6 +560,7 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLive do
                       id={"assign-start-hole-#{group.id}"}
                       name="start[round_hole_id]"
                       type="select"
+                      class={field_style()}
                       label="Starting hole"
                       value=""
                       options={@round_hole_options}
@@ -524,10 +570,11 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLive do
                       id={"assign-start-position-#{group.id}"}
                       name="start[position]"
                       type="number"
+                      class={field_style()}
                       label="Position"
                       value=""
                     />
-                    <button type="submit" class="btn btn-sm btn-outline">Save start</button>
+                    <button type="submit" class={control()}>Save start</button>
                   </.form>
                 <% end %>
               </article>
@@ -551,17 +598,15 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLive do
   defp refresh_assignments(socket, round) do
     round = Repo.get!(Round, round.id)
 
-    groups = list_groups(round.id)
     eligible_starters = list_eligible_current_starters(round.id)
+    entry_names = Map.new(eligible_starters, &{&1.id, &1.name})
+    groups = list_groups(round.id, eligible_starters)
 
-    unassigned =
-      eligible_starters
-      |> Enum.filter(&is_nil(&1.playing_group_id))
-      |> Enum.sort_by(&Ecto.UUID.dump!(&1.id))
+    unassigned = Enum.filter(eligible_starters, &is_nil(&1.playing_group_id))
 
     round_holes = list_round_holes(round.id)
     round_competition = load_primary_round_competition(round.id)
-    competition_sides = list_competition_sides(round_competition, round.id)
+    competition_sides = list_competition_sides(round_competition, round.id, entry_names)
 
     socket
     |> assign(:round, round)
@@ -569,16 +614,14 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLive do
     |> assign(:round_competition, round_competition)
     |> assign(:competition_sides, competition_sides)
     |> assign(:groups, groups)
+    |> assign(:entry_names, entry_names)
     |> assign(:eligible_starters, eligible_starters)
     |> assign(:unassigned_entries, unassigned)
     |> assign(:round_hole_options, round_hole_options(round_holes))
   end
 
-  defp list_groups(round_id) do
-    eligible_by_group =
-      round_id
-      |> list_eligible_current_starters()
-      |> Enum.group_by(& &1.playing_group_id, & &1.id)
+  defp list_groups(round_id, starters) do
+    eligible_by_group = Enum.group_by(starters, & &1.playing_group_id, & &1.id)
 
     holes_by_id =
       round_id
@@ -614,7 +657,24 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLive do
   end
 
   defp list_eligible_current_starters(round_id) do
-    StartingParticipant.list_current_starters_in_round(Repo, round_id)
+    import Ecto.Query, only: [from: 2]
+
+    Repo.all(
+      from e in RoundEntry,
+        join: p in Player,
+        on: p.id == e.player_id,
+        where: e.round_id == ^round_id,
+        order_by: [p.surname, p.first_name, e.id],
+        select: %{
+          id: e.id,
+          playing_group_id: e.playing_group_id,
+          registration_status: e.registration_status,
+          participation_status: e.participation_status,
+          name: fragment("? || ' ' || ?", p.first_name, p.surname)
+        }
+    )
+    |> Enum.filter(&StartingParticipant.current_starting_participant?/1)
+    |> EntryNames.distinguish()
   end
 
   defp list_round_holes(round_id) do
@@ -633,7 +693,7 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLive do
   defp movable_entry_options(starters, target_group_id) do
     starters
     |> Enum.reject(fn entry -> entry.playing_group_id == target_group_id end)
-    |> Enum.map(fn entry -> {entry.id, entry.id} end)
+    |> Enum.map(fn entry -> {entry.name, entry.id} end)
   end
 
   defp load_primary_round_competition(round_id) do
@@ -646,9 +706,9 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLive do
     end
   end
 
-  defp list_competition_sides(nil, _round_id), do: []
+  defp list_competition_sides(nil, _round_id, _names), do: []
 
-  defp list_competition_sides(_competition, round_id) do
+  defp list_competition_sides(_competition, round_id, names) do
     sides =
       CompetitionSide
       |> Ash.Query.filter(round_id == ^round_id)
@@ -667,16 +727,10 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLive do
       |> Ash.read!(authorize?: false)
       |> Enum.group_by(& &1.competition_side_id, & &1.round_entry_id)
 
-    entries_by_id =
-      RoundEntry
-      |> Ash.Query.filter(round_id == ^round_id)
-      |> Ash.read!(authorize?: false)
-      |> Map.new(&{&1.id, &1})
-
     Enum.map(sides, fn side ->
       all_member_ids = Map.get(memberships, side.id, [])
 
-      current_member_ids = current_starter_member_ids(all_member_ids, entries_by_id)
+      current_member_ids = Enum.filter(all_member_ids, &Map.has_key?(names, &1))
 
       %{
         id: side.id,
@@ -691,33 +745,11 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLive do
   defp parse_side_formation("solo"), do: {:ok, :solo}
   defp parse_side_formation(_), do: {:error, :invalid_input}
 
-  defp parse_entry_id_list(raw) when is_binary(raw) do
-    raw
-    |> String.split(",", trim: true)
-    |> Enum.map(&String.trim/1)
-    |> Enum.reject(&(&1 == ""))
-    |> Enum.reduce_while([], fn id, acc ->
-      case Ecto.UUID.cast(id) do
-        {:ok, uuid} -> {:cont, [uuid | acc]}
-        :error -> {:halt, {:error, :invalid_input}}
-      end
-    end)
-    |> case do
-      {:error, _} = err -> err
-      ids -> {:ok, Enum.reverse(ids)}
-    end
-  end
+  defp control,
+    do:
+      "min-h-11 rounded border border-current px-4 font-semibold hover:bg-base-200 focus-visible:outline-2"
 
-  defp parse_entry_id_list(_), do: {:error, :invalid_input}
-
-  defp current_starter_member_ids(member_ids, entries_by_id) do
-    Enum.filter(member_ids, &side_member_current_starter?(entries_by_id, &1))
-  end
-
-  defp side_member_current_starter?(entries_by_id, entry_id) do
-    case Map.get(entries_by_id, entry_id) do
-      nil -> false
-      entry -> StartingParticipant.current_starting_participant?(entry)
-    end
-  end
+  defp field_style,
+    do:
+      "min-h-11 w-full rounded border border-current bg-base-100 px-3 text-base focus-visible:outline-2"
 end

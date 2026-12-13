@@ -4,6 +4,7 @@ defmodule GolfScoring.Scoring.Services.GroupSupport do
   alias GolfScoring.Accounts.{EventStaffAssignment, StaffUser}
 
   alias GolfScoring.Competition.{
+    EntryNames,
     GroupRoleAssignment,
     Player,
     PlayingGroup,
@@ -85,7 +86,7 @@ defmodule GolfScoring.Scoring.Services.GroupSupport do
             a.playing_group_id == e.playing_group_id and a.round_entry_id == e.id and
               a.state == :active,
           where: e.playing_group_id == ^group.id,
-          order_by: [p.surname, p.first_name],
+          order_by: [p.surname, p.first_name, e.id],
           select: %{
             id: e.id,
             name: fragment("? || ' ' || ?", p.first_name, p.surname),
@@ -96,6 +97,7 @@ defmodule GolfScoring.Scoring.Services.GroupSupport do
             participation_status: e.participation_status
           }
       )
+      |> EntryNames.distinguish()
 
     receipt =
       Repo.one(
