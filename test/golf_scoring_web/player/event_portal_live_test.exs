@@ -1,7 +1,7 @@
 defmodule GolfScoringWeb.Player.EventPortalLiveTest do
   use GolfScoringWeb.ConnCase, async: false
   import Phoenix.LiveViewTest
-  alias GolfScoring.{Accounts, Repo}
+  alias GolfScoring.{Accounts, Competition, Repo, Scoring}
   alias GolfScoring.Scoring.{CompetitionHandicap, HandicapSnapshot}
   alias GolfScoring.Scoring.Services.PaperRecoveryFixtures, as: Fixtures
   alias GolfScoringWeb.Player.Session
@@ -77,5 +77,104 @@ defmodule GolfScoringWeb.Player.EventPortalLiveTest do
              Repo.get_by!(HandicapSnapshot, round_entry_id: entry.id).source_handicap_index,
              Decimal.new("10")
            )
+  end
+
+  test "private links lead each reviewer to the scores they may verify", %{conn: conn} do
+    f = verification_fixture!()
+    [scorer, verifier, _] = f.entries
+    scorer_result = result_id(scorer)
+    verifier_result = result_id(verifier)
+    view = open_verification(conn, f, scorer)
+    refute has_element?(view, "#verify-#{scorer_result}")
+    assert render_hook(view, "verify", %{"id" => scorer_result}) =~ "not available to verify"
+    assert view |> element("#verify-#{verifier_result}") |> render_click() =~ "Verified"
+
+    Fixtures.set_round_state!(f.round, :scoring_closed)
+    view = open_verification(conn, f, verifier)
+    refute has_element?(view, "#verify-#{verifier_result}")
+    assert view |> element("#verify-#{scorer_result}") |> render_click() =~ "Verified"
+  end
+
+  test "handover moves the portal link and denies the previous verifier's saved route", %{
+    conn: conn
+  } do
+    f = verification_fixture!()
+    [_, verifier, other] = f.entries
+    previous = player_session(conn, f, verifier)
+    replacement = player_session(conn, f, other)
+    selector = "#verify-round-#{f.round.id}"
+    {:ok, home, _} = live(replacement, "/player")
+    refute has_element?(home, selector)
+    {:ok, old_home, _} = live(previous, "/player")
+    assert has_element?(old_home, selector)
+
+    {:ok, _} =
+      Competition.handover_designated_verifier(
+        f.admin,
+        f.event.id,
+        f.round.id,
+        f.group.id,
+        other.id
+      )
+
+    {:ok, denied} =
+      old_home
+      |> element(selector)
+      |> render_click()
+      |> follow_redirect(previous, verification_path(f))
+
+    assert html_response(denied, 200) =~ "Verification unavailable"
+    {:ok, refreshed, _} = live(previous, "/player")
+    refute has_element?(refreshed, selector)
+    {:ok, current, _} = live(replacement, "/player")
+    assert has_element?(current, selector)
+  end
+
+  defp verification_fixture! do
+    f = Staff.sandbox_fixture!(:group_support)
+    [_, verifier, _] = f.entries
+    Fixtures.set_round_state!(f.round, :draft)
+
+    {:ok, _} =
+      Competition.assign_designated_verifier(
+        f.admin,
+        f.event.id,
+        f.round.id,
+        f.group.id,
+        verifier.id
+      )
+
+    Fixtures.set_round_state!(f.round, :scoring_open)
+    Staff.submit(f, f.group, f.entries, f.start_hole, 0)
+    f
+  end
+
+  defp result_id(entry) do
+    card = Repo.get_by!(Scoring.Scorecard, round_entry_id: entry.id)
+    Repo.get_by!(Scoring.HoleResult, scorecard_id: card.id).id
+  end
+
+  defp player_session(conn, f, entry) do
+    {:ok, %{token: token}} = Accounts.issue_player_access(f.admin, f.event.id, entry.player_id)
+    response = get(conn, "/player/access?token=#{URI.encode(token)}")
+    assert redirected_to(response) == "/player"
+    recycle(response)
+  end
+
+  defp verification_path(f),
+    do: "/player/events/#{f.event.id}/rounds/#{f.round.id}/groups/#{f.group.id}/verify"
+
+  defp open_verification(conn, f, entry) do
+    session = player_session(conn, f, entry)
+    {:ok, home, _} = live(session, "/player")
+
+    {:ok, response} =
+      home
+      |> element("#verify-round-#{f.round.id}")
+      |> render_click()
+      |> follow_redirect(session, verification_path(f))
+
+    {:ok, view, _} = live(response)
+    view
   end
 end
