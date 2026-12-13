@@ -263,7 +263,8 @@ defmodule GolfScoring.Competition do
         round_id,
         playing_group_id,
         replacement_round_entry_id,
-        role
+        role,
+        expected_vacancy \\ :current
       ) do
     FillGroupRoleVacancy.run(
       actor,
@@ -271,7 +272,8 @@ defmodule GolfScoring.Competition do
       round_id,
       playing_group_id,
       replacement_round_entry_id,
-      role
+      role,
+      expected_vacancy
     )
   end
 end

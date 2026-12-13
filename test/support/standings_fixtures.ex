@@ -100,6 +100,7 @@ defmodule GolfScoringWeb.StandingsFixtures do
   end
 
   defp fixture!(:group_support), do: Fixtures.setup_submit_fixture!(3)
+  defp fixture!(:four_players), do: Fixtures.setup_submit_fixture!(4)
 
   defp fixture!(:standard) do
     f = Fixtures.setup_submit_fixture!(2)

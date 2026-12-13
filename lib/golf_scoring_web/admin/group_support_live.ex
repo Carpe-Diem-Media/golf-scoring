@@ -51,11 +51,11 @@ defmodule GolfScoringWeb.Admin.GroupSupportLive do
 
   def handle_event(
         "fill_vacancy",
-        %{"role" => role, "entry_id" => entry},
+        %{"vacancy_id" => id, "entry_id" => entry},
         %{assigns: %{data: %{vacancies: vacancies}} = a} = socket
       ) do
     notice =
-      with vacancy when not is_nil(vacancy) <- Enum.find(vacancies, &(Atom.to_string(&1) == role)),
+      with {role, ^id} <- Enum.find(vacancies, fn {_, vacancy_id} -> vacancy_id == id end),
            true <- List.keymember?(a.data.vacancy_options, entry, 1),
            {:ok, result} <-
              Competition.fill_group_role_vacancy(
@@ -64,7 +64,8 @@ defmodule GolfScoringWeb.Admin.GroupSupportLive do
                a.round,
                a.group,
                entry,
-               vacancy
+               role,
+               id
              ) do
         if result.attention_cleared?,
           do: "Vacancy filled. Scoring can resume.",
@@ -203,7 +204,7 @@ defmodule GolfScoringWeb.Admin.GroupSupportLive do
                 </form>
                 <p :if={@data.options == []}>No eligible replacement available.</p>
               <% else %>
-                <% vacancy = role in @data.vacancies %>
+                <% vacancy = Map.has_key?(@data.vacancies, role) %>
                 <% options = if vacancy, do: @data.vacancy_options, else: @data.options %>
                 <p>{if vacancy, do: "Vacant after withdrawal", else: "Unassigned"}</p>
                 <.form
@@ -213,7 +214,8 @@ defmodule GolfScoringWeb.Admin.GroupSupportLive do
                   phx-submit={if vacancy, do: "fill_vacancy", else: "assign_role"}
                   class="max-w-md space-y-3"
                 >
-                  <input type="hidden" name="role" value={role} />
+                  <input :if={vacancy} type="hidden" name="vacancy_id" value={@data.vacancies[role]} />
+                  <input :if={!vacancy} type="hidden" name="role" value={role} />
                   <.input
                     type="select"
                     label={"Choose a #{Phoenix.Naming.humanize(role) |> String.downcase()}"}

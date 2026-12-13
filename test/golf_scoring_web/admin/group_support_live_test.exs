@@ -260,8 +260,44 @@ defmodule GolfScoringWeb.Admin.GroupSupportLiveTest do
            )
   end
 
+  @tag mode: :four_players
+  test "an old form cannot fill a second vacancy in the same role", %{conn: conn, f: f} do
+    [_, _, replacement, last] = f.entries
+    withdraw_holder(f, :primary_scorer)
+    {:ok, stale, _} = live(conn, path(f))
+
+    {:ok, _} =
+      Competition.fill_group_role_vacancy(
+        f.admin,
+        f.event.id,
+        f.round.id,
+        f.group.id,
+        replacement.id,
+        :primary_scorer
+      )
+
+    withdraw(f, replacement)
+
+    assert stale |> form("#fill-primary_scorer", entry_id: last.id) |> render_submit() =~
+             "No change"
+
+    refute Repo.get_by(GroupRoleAssignment,
+             playing_group_id: f.group.id,
+             role: :primary_scorer,
+             state: :active
+           )
+
+    assert Repo.query!(
+             "SELECT count(*) FROM audit_events WHERE action = 'fill_group_role_vacancy' AND target_id = $1::uuid",
+             [Staff.uuid(f.group.id)]
+           ).rows == [[1]]
+
+    assert stale |> form("#fill-primary_scorer", entry_id: last.id) |> render_submit() =~
+             "Vacancy filled"
+  end
+
   defp withdraw_holder(f, role) do
-    [scorer, verifier, _] = f.entries
+    [scorer, verifier | _] = f.entries
     Fixtures.set_round_state!(f.round, :draft)
 
     {:ok, _} =
@@ -275,8 +311,10 @@ defmodule GolfScoringWeb.Admin.GroupSupportLiveTest do
 
     Fixtures.set_round_state!(f.round, :scoring_open)
     Staff.submit(f, f.group, f.entries, f.start_hole, 0)
-    holder = if role == :primary_scorer, do: scorer, else: verifier
+    withdraw(f, if(role == :primary_scorer, do: scorer, else: verifier))
+  end
 
+  defp withdraw(f, holder) do
     assert {:ok, _} =
              Competition.accept_round_entry_withdrawal(
                f.admin,

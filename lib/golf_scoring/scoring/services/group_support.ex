@@ -82,7 +82,7 @@ defmodule GolfScoring.Scoring.Services.GroupSupport do
           where: a.playing_group_id == ^group.id,
           distinct: a.role,
           order_by: [asc: a.role, desc: a.assignment_version],
-          select: %{role: a.role, state: a.state, entry: a.round_entry_id}
+          select: %{id: a.id, role: a.role, state: a.state, entry: a.round_entry_id}
       )
 
     for %{state: :revoked} = assignment <- latest,
@@ -90,10 +90,11 @@ defmodule GolfScoring.Scoring.Services.GroupSupport do
           members,
           &(&1.id == assignment.entry and &1.participation_status == :withdrawn)
         ),
-        do: assignment.role
+        into: %{},
+        do: {assignment.role, assignment.id}
   end
 
-  defp vacancies(_, _), do: []
+  defp vacancies(_, _), do: %{}
 
   defp details(group) do
     members =
