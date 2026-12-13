@@ -91,8 +91,9 @@ defmodule GolfScoring.Competition.RoundLifecycleGuard do
     round = changeset.data
     event_id = round.event_id
 
-    with {:ok, _scope} <- EventAuthorityLock.lock_scope!(event_id, [actor_id]),
+    with {:ok, scope} <- EventAuthorityLock.lock_scope!(event_id, [actor_id]),
          :ok <- authorize_operation(actor_id, event_id, operation),
+         :ok <- check_event(scope.event.state, operation),
          {:ok, locked_round} <- lock_round(round.id),
          :ok <- validate_version(round, locked_round, operation),
          {:ok, next_state} <- transition(locked_round, operation, changeset.context),
@@ -142,6 +143,11 @@ defmodule GolfScoring.Competition.RoundLifecycleGuard do
       {:error, "an active EventAdmin or CompetitionManager assignment for this Event is required"}
     end
   end
+
+  defp check_event(state, :close_scoring) when state != "live",
+    do: {:error, "the event must be live to close scoring"}
+
+  defp check_event(_, _), do: :ok
 
   defp lock_round(round_id) do
     case LockProtocol.acquire!(round: [round_id]) do

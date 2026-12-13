@@ -203,6 +203,9 @@ defmodule GolfScoring.Competition.RoundTest do
     assert round_state(round.id) == "ready"
 
     scoring_open = set_round_state!(round, :scoring_open)
+    assert {:error, _} = Competition.close_scoring(scoring_open, actor: manager)
+    assert round_state(round.id) == "scoring_open"
+    set_event_state!(event, :live)
     assert {:ok, closed} = Competition.close_scoring(scoring_open, actor: manager)
     assert closed.state == :scoring_closed
     assert [%{action: "round_scoring_closed"}] = round_audits(round.id)
@@ -242,6 +245,7 @@ defmodule GolfScoring.Competition.RoundTest do
     course = create_course!(event, admin)
     {:ok, round} = Competition.create_round(event.id, course.id, actor: admin)
     scoring_open = set_round_state!(round, :scoring_open)
+    set_event_state!(event, :live)
     install_round_audit_failure_trigger!()
 
     assert {:error, _error} = Competition.close_scoring(scoring_open, actor: admin)

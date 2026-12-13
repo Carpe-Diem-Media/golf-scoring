@@ -79,7 +79,7 @@ defmodule GolfScoring.Competition.Services.OpenRound do
   defp execute_locked(actor_id, event_id, round_id, operation) do
     with {:ok, scope} <- EventAuthorityLock.lock_scope!(event_id, [actor_id]),
          :ok <- authorize(actor_id, event_id),
-         :ok <- check_event(scope.event.state),
+         :ok <- check_event(scope.event.state, operation),
          {:ok, %{acquired: [%{row: round}]}} <- LockProtocol.acquire!(round: [round_id]),
          :ok <- check_round(round, event_id, operation),
          :ok <- lock_children(round_id),
@@ -138,8 +138,9 @@ defmodule GolfScoring.Competition.Services.OpenRound do
       else: {:error, :forbidden}
   end
 
-  defp check_event(state) when state in ["draft", "published", "live"], do: :ok
-  defp check_event(_), do: {:error, :event_unavailable}
+  defp check_event("live", _), do: :ok
+  defp check_event(state, :mark_round_ready) when state in ["draft", "published"], do: :ok
+  defp check_event(_, _), do: {:error, :event_unavailable}
 
   defp check_round(%{event_id: event_id, state: state}, event_id, operation) do
     required = if operation == :mark_round_ready, do: "draft", else: "ready"

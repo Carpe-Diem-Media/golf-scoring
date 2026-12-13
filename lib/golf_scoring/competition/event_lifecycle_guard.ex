@@ -69,8 +69,12 @@ defmodule GolfScoring.Competition.EventLifecycleGuard do
     end
   end
 
-  defp transition(%{state: "published"}, :mark_event_live) do
-    {:error, "cannot mark Event live until an operational Round can be verified"}
+  defp transition(%{state: "published", id: id}, :mark_event_live) do
+    if Repo.exists?(from r in Round, where: r.event_id == ^id and r.state == :ready) do
+      {:ok, "live"}
+    else
+      {:error, "mark at least one round ready before going live"}
+    end
   end
 
   defp transition(%{state: "live"}, :complete_event) do

@@ -168,6 +168,28 @@ defmodule GolfScoring.Competition.EventTest do
     assert actor == admin.id
   end
 
+  test "going live requires a published event, a ready round and current admin authority" do
+    event = create_event!()
+    admin = create_event_admin!(event)
+    manager = create_staff_user!()
+    {:ok, _} = assign_role(admin, event, manager, :competition_manager)
+
+    {:ok, course} =
+      GolfScoring.GolfCatalog.create_course(event.id, %{name: "Links", location: "ZA"},
+        actor: admin
+      )
+
+    {:ok, round} = Competition.create_round(event.id, course.id, actor: admin)
+    Repo.update!(Ecto.Changeset.change(round, state: :ready))
+    assert {:error, _} = Competition.mark_event_live(event, actor: admin)
+    published = GolfScoring.PublishedEventFixture.publish!(event)
+    assert {:error, _} = Competition.mark_event_live(published, actor: manager)
+    assert {:ok, %{state: :live}} = Competition.mark_event_live(published, actor: admin)
+    assert {:error, _} = Competition.mark_event_live(published, actor: admin)
+    assert [%{action: "event_marked_live", actor_staff_user_id: id}] = lifecycle_audits(event.id)
+    assert id == admin.id
+  end
+
   test "publish, live, and completion transitions reject missing prerequisites" do
     event = create_event!()
     admin = create_event_admin!(event)
