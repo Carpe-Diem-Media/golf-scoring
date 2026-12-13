@@ -35,6 +35,10 @@ defmodule GolfScoring.Competition.Event do
       transaction? true
       require_atomic? false
       atomic_upgrade? false
+      argument :event_name, :string, allow_nil?: false
+      argument :playing_date, :date, allow_nil?: false
+      change set_attribute(:name, arg(:event_name))
+      change set_attribute(:playing_date, arg(:playing_date))
       change {GolfScoring.Competition.EventLifecycleGuard, operation: :publish_event}
     end
 
@@ -92,6 +96,9 @@ defmodule GolfScoring.Competition.Event do
 
   attributes do
     uuid_primary_key :id
+
+    attribute :name, :string, public?: false
+    attribute :playing_date, :date, public?: false
 
     attribute :state, :atom do
       allow_nil? false

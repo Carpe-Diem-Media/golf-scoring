@@ -126,7 +126,49 @@ defmodule GolfScoring.Competition.EventTest do
     end
   end
 
-  test "publish, live, and completion transitions fail closed until their guards exist" do
+  test "only an event admin can publish once with a name, date and non-cancelled round" do
+    event = create_event!()
+    admin = create_event_admin!(event)
+    manager = create_staff_user!()
+    {:ok, _} = assign_role(admin, event, manager, :competition_manager)
+    details = %{event_name: "  Summer Cup  ", playing_date: ~D[2027-01-16]}
+    assert {:error, _} = Competition.publish_event(event, details, actor: admin)
+
+    {:ok, course} =
+      GolfScoring.GolfCatalog.create_course(event.id, %{name: "Links", location: "ZA"},
+        actor: admin
+      )
+
+    {:ok, round} = Competition.create_round(event.id, course.id, actor: admin)
+    {:ok, _} = Competition.cancel_round(round, actor: admin)
+    assert {:error, _} = Competition.publish_event(event, details, actor: admin)
+    {:ok, draft} = Competition.create_round(event.id, course.id, actor: admin)
+    assert {:error, _} = Competition.publish_event(event, details, actor: manager)
+
+    for invalid <- [
+          %{details | event_name: "  "},
+          Map.delete(details, :playing_date),
+          %{details | playing_date: "2027-02-30"}
+        ] do
+      assert {:error, _} = Competition.publish_event(event, invalid, actor: admin)
+    end
+
+    assert lifecycle_audits(event.id) == []
+    assert {:ok, published} = Competition.publish_event(event, details, actor: admin)
+    assert published.state == :published
+    assert published.name == "Summer Cup"
+    assert published.playing_date == details.playing_date
+    assert Repo.get!(Competition.Round, draft.id).state == :draft
+
+    assert {:error, _} =
+             Competition.publish_event(event, %{details | event_name: "Stale"}, actor: admin)
+
+    assert Repo.get!(Event, event.id).name == "Summer Cup"
+    assert [%{action: "event_published", actor_staff_user_id: actor}] = lifecycle_audits(event.id)
+    assert actor == admin.id
+  end
+
+  test "publish, live, and completion transitions reject missing prerequisites" do
     event = create_event!()
     admin = create_event_admin!(event)
 
