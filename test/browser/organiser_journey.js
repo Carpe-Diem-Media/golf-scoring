@@ -243,6 +243,90 @@ async function openScoring() {
   }
 }
 
+function strokes(index, hole) {
+  return [3, 4, 4, 5, 5, 6, 6, 7][index] + (hole === 9 ? 1 : 0);
+}
+
+async function playGroup(start, offset) {
+  const page = sessions[offset];
+  await page.locator("#player-scorecard-link").click();
+  const sync = page.locator("#scoring-sync-label");
+  await expect(sync).toHaveText("Saved");
+  for (const step of holes) {
+    const hole = ((start + step - 2) % 18) + 1;
+    await expect(page.locator("#current-hole")).toHaveText("Hole " + hole);
+    const offline = offset === 4 && step === 2;
+    if (offline) {
+      await page.context().setOffline(true);
+      await page.waitForFunction(() => !navigator.onLine);
+    }
+    for (let i = offset; i < offset + 4; i++) {
+      const row = page.locator("[data-scorecard-entry-id]").filter({ hasText: players[i] + " Pilot" });
+      await row.getByLabel("Outcome").selectOption("holed_out");
+      await row.getByLabel("Gross strokes").fill(String(strokes(i, hole)));
+    }
+    await page.locator("#submit-group-hole").click();
+    if (offline) {
+      await expect(sync).toHaveText("Pending sync");
+      await expect(page.locator("#scoring-pending-count")).toHaveText("1 pending");
+      await page.context().setOffline(false);
+      await page.waitForFunction(() => navigator.onLine);
+    }
+    await expect(sync).toHaveText("Saved", { timeout: 10000 });
+  }
+  await expect(page.locator("#group-play-complete")).toBeVisible();
+  await page.reload();
+  await expect(page.locator(".phx-connected #group-play-complete")).toBeVisible();
+  await expect(page.locator("#scoring-pending-count")).toHaveText("0 pending");
+  await page.locator("#player-nav-home").click();
+}
+
+async function playRound() {
+  await playGroup(1, 0);
+  await playGroup(10, 4);
+}
+
+async function verifyGroup(offset) {
+  // The scorer checks the designated verifier's card. The verifier checks the other three.
+  const assignments = [
+    [sessions[offset + 1], [offset, offset + 2, offset + 3]],
+    [sessions[offset], [offset + 1]],
+  ];
+  for (const [page, subjects] of assignments) {
+    await page.locator("[id^=verify-round-]").click();
+    const results = page.locator(".phx-connected #verification-results li");
+    await expect(results).toHaveCount(72);
+    const buttons = results.getByRole("button");
+    await expect(buttons).toHaveCount(subjects.length * holes.length);
+    for (const i of subjects) {
+      for (const hole of holes) {
+        const label = "Verify " + players[i] + " Pilot, hole " + hole + ", revision 1";
+        const button = page.getByRole("button", { name: label, exact: true });
+        const result = results.filter({ has: button });
+        const score = strokes(i, hole) + " strokes, revision 1";
+        await expect(result.getByText(score, { exact: true })).toBeVisible();
+        await button.click();
+        await expect(button).toHaveCount(0);
+      }
+    }
+    await expect(buttons).toHaveCount(0);
+  }
+  const scorer = sessions[offset];
+  await scorer.reload();
+  await expect(scorer.locator(".phx-connected #verification-results li").getByText("Verified", {
+    exact: true,
+  })).toHaveCount(72);
+}
+
+async function verifyRound() {
+  await verifyGroup(0);
+  await verifyGroup(4);
+  await staff.reload();
+  const dashboard = staff.locator(".phx-connected #event-operations");
+  const totals = "0 missing scores, 0 awaiting verification";
+  await expect(dashboard.getByText(totals, { exact: true })).toBeVisible();
+}
+
 for (const stage of [
   keyboardSignIn,
   createEvent,
@@ -254,6 +338,8 @@ for (const stage of [
   buildHandicaps,
   setGroups,
   openScoring,
+  playRound,
+  verifyRound,
 ]) {
   try {
     await stage();
