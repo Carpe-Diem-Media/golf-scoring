@@ -303,7 +303,8 @@ async function verifyGroup(offset) {
         const label = "Verify " + players[i] + " Pilot, hole " + hole + ", revision 1";
         const button = page.getByRole("button", { name: label, exact: true });
         const result = results.filter({ has: button });
-        await expect(result).toContainText(strokes(i, hole) + " strokes, revision 1");
+        const score = strokes(i, hole) + " strokes, revision 1";
+        await expect(result.getByText(score, { exact: true })).toBeVisible();
         await button.click();
         await expect(button).toHaveCount(0);
       }
@@ -321,9 +322,9 @@ async function verifyRound() {
   await verifyGroup(0);
   await verifyGroup(4);
   await staff.reload();
-  await expect(staff.locator(".phx-connected #event-operations")).toContainText(
-    "0 missing scores, 0 awaiting verification",
-  );
+  const dashboard = staff.locator(".phx-connected #event-operations");
+  const totals = "0 missing scores, 0 awaiting verification";
+  await expect(dashboard.getByText(totals, { exact: true })).toBeVisible();
 }
 
 for (const stage of [
