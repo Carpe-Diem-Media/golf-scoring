@@ -20,9 +20,9 @@ defmodule GolfScoring.Competition.Services.EventOperations do
           where:
             u.id == ^id and u.status == :active and a.status == :active and
               a.role in [:event_admin, :competition_manager] and
-              e.state not in [:cancelled, :archived],
+              e.state != :archived,
           group_by: e.id,
-          order_by: [desc: e.inserted_at, asc: e.id],
+          order_by: [asc: e.state == :cancelled, desc: e.inserted_at, asc: e.id],
           select: %{
             id: e.id,
             state: e.state,
@@ -40,7 +40,8 @@ defmodule GolfScoring.Competition.Services.EventOperations do
       events: events,
       selected: selected,
       courses: round_courses(selected),
-      rounds: if(selected, do: rounds(actor, selected.id), else: [])
+      rounds:
+        if(selected && selected.state != :cancelled, do: rounds(actor, selected.id), else: [])
     }
   end
 

@@ -23,6 +23,63 @@ defmodule GolfScoring.Competition.EventLifecycleGuard do
     |> Ash.Changeset.after_action(fn changeset, event ->
       write_audit(changeset, event, operation)
     end)
+    |> cancel_event_rounds(operation, actor_id)
+  end
+
+  defp cancel_event_rounds(changeset, :cancel_event, actor_id) do
+    changeset
+    |> Ash.Changeset.before_transaction(fn changeset ->
+      if Repo.in_transaction?() do
+        Ash.Changeset.add_error(changeset, field: :state, message: "requires its own transaction")
+      else
+        changeset
+      end
+    end)
+    |> Ash.Changeset.after_action(fn _, event -> cancel_rounds(event, actor_id) end)
+    |> Ash.Changeset.after_transaction(fn
+      _, {:ok, event} = result ->
+        for id <- Repo.all(from r in Round, where: r.event_id == ^event.id, select: r.id) do
+          Phoenix.PubSub.broadcast(
+            GolfScoring.PubSub,
+            "round:#{id}",
+            {:round_standings_changed, %{round_id: id}}
+          )
+        end
+
+        result
+
+      _, error ->
+        error
+    end)
+  end
+
+  defp cancel_event_rounds(changeset, _, _), do: changeset
+
+  # Round creation and lifecycle changes take this same event lock. Capture
+  # prior states for the audit before changing any round.
+  defp cancel_rounds(event, actor_id) do
+    rounds = from r in Round, where: r.event_id == ^event.id and r.state != :cancelled
+
+    previous =
+      Repo.all(from r in rounds, order_by: r.id, lock: "FOR UPDATE", select: {r.id, r.state})
+
+    Repo.update_all(rounds, set: [state: :cancelled, updated_at: DateTime.utc_now()])
+
+    Enum.reduce_while(previous, {:ok, event}, fn {id, state}, result ->
+      attributes = %{
+        actor_staff_user_id: actor_id,
+        action: "round_cancelled",
+        target_type: "round",
+        target_id: id,
+        context: %{"event_id" => event.id, "round_id" => id},
+        changes: %{"state" => %{"from" => Atom.to_string(state), "to" => "cancelled"}}
+      }
+
+      case Audit.record_staff_event(attributes, authorize?: false, return_notifications?: true) do
+        {:ok, _, _} -> {:cont, result}
+        {:error, error} -> {:halt, {:error, error}}
+      end
+    end)
   end
 
   defp lock_and_transition(changeset, actor_id, operation) do
@@ -57,8 +114,9 @@ defmodule GolfScoring.Competition.EventLifecycleGuard do
     end
   end
 
-  defp transition(%{state: "draft"}, :cancel_event), do: {:ok, "cancelled"}
-  defp transition(%{state: "published"}, :cancel_event), do: {:ok, "cancelled"}
+  defp transition(%{state: state}, :cancel_event) when state in ["draft", "published", "live"],
+    do: {:ok, "cancelled"}
+
   defp transition(%{state: "completed"}, :archive_event), do: {:ok, "archived"}
 
   defp transition(%{state: "draft", id: id}, :publish_event) do
