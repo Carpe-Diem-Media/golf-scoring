@@ -17,11 +17,23 @@ const area = async (name) => {
   await staff.locator("#event-operations article").getByRole("link", { name, exact: true }).click();
 };
 
+async function fillSignIn(page) {
+  await page.goto(process.env.PILOT_BASE + "/admin/sign-in");
+  await page.waitForSelector(".phx-connected #staffuser-password-sign-in-with-password");
+  await page.locator('[name="staffuser[email]"]').fill(process.env.PILOT_EMAIL);
+  await page.locator('[name="staffuser[password]"]').fill(process.env.PILOT_PASSWORD);
+}
+
+async function keyboardSignIn() {
+  const page = await browser.newPage();
+  await fillSignIn(page);
+  await page.locator('[name="staffuser[password]"]').press("Enter");
+  await expect(page.locator(".phx-connected #create-event-button")).toBeVisible();
+  await page.close();
+}
+
 async function createEvent() {
-  await staff.goto(process.env.PILOT_BASE + "/admin/sign-in");
-  await staff.waitForSelector(".phx-connected #staffuser-password-sign-in-with-password");
-  await field("staffuser[email]").fill(process.env.PILOT_EMAIL);
-  await field("staffuser[password]").fill(process.env.PILOT_PASSWORD);
+  await fillSignIn(staff);
   await click("#staffuser-password-sign-in-with-password [type=submit]");
   await click(".phx-connected #create-event-button");
   await click("#last-created-event a");
@@ -232,6 +244,7 @@ async function openScoring() {
 }
 
 for (const stage of [
+  keyboardSignIn,
   createEvent,
   configureTee,
   createRound,
