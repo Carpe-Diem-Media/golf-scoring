@@ -29,11 +29,11 @@ defmodule GolfScoringWeb.Admin.Components do
             aria-current={if event == @data.selected, do: "page"}
             class="py-3 underline underline-offset-4 hover:decoration-2 focus-visible:outline-2 aria-[current=page]:font-semibold aria-[current=page]:decoration-2"
           >
-            Event {String.slice(event.id, 0, 8)}
+            {event.name || "Event #{String.slice(event.id, 0, 8)}"}
           </.link>
-          <span class="text-sm">Created {Calendar.strftime(event.created, "%d %b %Y")} ({Phoenix.Naming.humanize(
-            event.state
-          )})</span>
+          <span class="text-sm">
+            {event_date(event)} ({Phoenix.Naming.humanize(event.state)})
+          </span>
         </div>
       </nav>
       <div :if={@data.selected} class="space-y-6">
@@ -74,6 +74,11 @@ defmodule GolfScoringWeb.Admin.Components do
             class="min-h-11 rounded border border-current px-4 font-semibold hover:bg-base-200 focus-visible:outline-2"
           >Create round</button>
         </.form>
+        <.publication
+          :if={@data.selected.admin? and @data.selected.state == :draft}
+          event={@data.selected}
+          rounds={@data.rounds}
+        />
         <.round_summary
           :for={{row, number} <- Enum.with_index(@data.rounds, 1)}
           row={row}
@@ -82,6 +87,59 @@ defmodule GolfScoringWeb.Admin.Components do
           mutable={@data.selected.state != :completed}
         />
       </div>
+    </section>
+    """
+  end
+
+  defp event_date(%{playing_date: nil, created: created}),
+    do: "Created " <> Calendar.strftime(created, "%d %b %Y")
+
+  defp event_date(event), do: Calendar.strftime(event.playing_date, "%d %b %Y")
+
+  defp publication(assigns) do
+    ~H"""
+    <section class="space-y-3 border-t border-base-300 pt-5">
+      <h3 class="text-lg font-semibold">Publish event</h3>
+      <%= if Enum.any?(@rounds, &(&1.state != :cancelled)) do %>
+        <p class="text-sm">
+          Enter the name and playing date for players. Manage scoring separately for each round.
+        </p>
+        <.form
+          for={%{}}
+          id="publish-event"
+          phx-submit="publish_event"
+          class="flex flex-wrap items-end gap-3 [&_.label]:text-base-content [&_.fieldset]:mb-0"
+        >
+          <input type="hidden" name="event_id" value={@event.id} />
+          <div class="min-w-0 grow">
+            <.input
+              name="event_name"
+              id="event-name"
+              label="Event name"
+              value={@event.name}
+              required
+              class="min-h-11 w-full rounded border border-current bg-base-100 px-3 text-base focus-visible:outline-2"
+            />
+          </div>
+          <.input
+            type="date"
+            name="playing_date"
+            id="playing-date"
+            label="Playing date"
+            value={@event.playing_date}
+            required
+            class="min-h-11 w-full rounded border border-current bg-base-100 px-3 text-base focus-visible:outline-2"
+          />
+          <button
+            class="min-h-11 rounded border border-current px-4 font-semibold hover:bg-base-200 focus-visible:outline-2"
+            phx-disable-with="Publishing…"
+          >Publish event</button>
+        </.form>
+      <% else %>
+        <p id="publication-blocker">
+          Add a round with a course before publishing. Cancelled rounds do not count.
+        </p>
+      <% end %>
     </section>
     """
   end

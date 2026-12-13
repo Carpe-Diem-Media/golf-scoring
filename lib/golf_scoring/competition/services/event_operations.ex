@@ -26,6 +26,8 @@ defmodule GolfScoring.Competition.Services.EventOperations do
           select: %{
             id: e.id,
             state: e.state,
+            name: e.name,
+            playing_date: e.playing_date,
             created: e.inserted_at,
             admin?: fragment("bool_or(? = 'event_admin')", a.role)
           }

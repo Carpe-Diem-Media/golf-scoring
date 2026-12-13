@@ -3,10 +3,12 @@ defmodule GolfScoring.Competition.EventLifecycleGuard do
 
   use Ash.Resource.Change
 
+  import Ecto.Query
+
   alias GolfScoring.Accounts.Checks.ActiveEventRole
   alias GolfScoring.Accounts.EventAuthorityLock
   alias GolfScoring.Audit
-  alias GolfScoring.Competition.Event
+  alias GolfScoring.Competition.{Event, Round}
   alias GolfScoring.Repo
 
   @impl true
@@ -28,7 +30,7 @@ defmodule GolfScoring.Competition.EventLifecycleGuard do
 
     with {:ok, scope} <- EventAuthorityLock.lock_scope!(event_id, [actor_id]),
          :ok <- active_event_admin(actor_id, event_id),
-         {:ok, next_state} <- transition(scope.event.state, operation) do
+         {:ok, next_state} <- transition(scope.event, operation) do
       fresh_event = Repo.get!(Event, event_id)
 
       changeset
@@ -55,23 +57,27 @@ defmodule GolfScoring.Competition.EventLifecycleGuard do
     end
   end
 
-  defp transition("draft", :cancel_event), do: {:ok, "cancelled"}
-  defp transition("published", :cancel_event), do: {:ok, "cancelled"}
-  defp transition("completed", :archive_event), do: {:ok, "archived"}
+  defp transition(%{state: "draft"}, :cancel_event), do: {:ok, "cancelled"}
+  defp transition(%{state: "published"}, :cancel_event), do: {:ok, "cancelled"}
+  defp transition(%{state: "completed"}, :archive_event), do: {:ok, "archived"}
 
-  defp transition("draft", :publish_event) do
-    {:error, "cannot publish until portal-ready configuration can be verified"}
+  defp transition(%{state: "draft", id: id}, :publish_event) do
+    if Repo.exists?(from r in Round, where: r.event_id == ^id and r.state != :cancelled) do
+      {:ok, "published"}
+    else
+      {:error, "add a non-cancelled round with a course before publishing"}
+    end
   end
 
-  defp transition("published", :mark_event_live) do
+  defp transition(%{state: "published"}, :mark_event_live) do
     {:error, "cannot mark Event live until an operational Round can be verified"}
   end
 
-  defp transition("live", :complete_event) do
+  defp transition(%{state: "live"}, :complete_event) do
     {:error, "cannot complete Event until required Round outcomes can be verified"}
   end
 
-  defp transition(_state, _operation) do
+  defp transition(_event, _operation) do
     {:error, "Event cannot make the requested lifecycle transition"}
   end
 

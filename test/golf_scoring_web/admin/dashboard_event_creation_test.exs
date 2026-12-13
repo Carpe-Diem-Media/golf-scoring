@@ -65,8 +65,38 @@ defmodule GolfScoringWeb.Admin.DashboardEventCreationTest do
     assert audit.actor_staff_user_id == admin.id
   end
 
+  @tag isolation: "REPEATABLE READ"
+  test "publishing shows the event name and playing date after reload", %{conn: conn} do
+    admin = create_system_admin!()
+    conn = authenticate(conn, admin.email)
+    {:ok, view, _} = live(conn, "/admin")
+    render_click(element(view, "#create-event-button"))
+    %{event_id: id} = Repo.get_by!(EventStaffAssignment, staff_user_id: admin.id)
+    assert has_element?(view, "#publication-blocker", "Add a round")
+    refute has_element?(view, "#publish-event")
+
+    {:ok, course} =
+      GolfScoring.GolfCatalog.create_course(id, %{name: "Links", location: "ZA"}, actor: admin)
+
+    {:ok, _} = GolfScoring.Competition.create_round(id, course.id, actor: admin)
+    path = "/admin?event_id=#{id}"
+    {:ok, ready, _} = live(conn, path)
+    {:ok, stale, _} = live(conn, path)
+    attrs = %{event_name: "Summer Cup", playing_date: "2027-01-16"}
+    assert ready |> form("#publish-event", attrs) |> render_submit() =~ "Event published"
+
+    assert stale |> form("#publish-event", %{attrs | event_name: "Old name"}) |> render_submit() =~
+             "Could not publish"
+
+    {:ok, reloaded, _} = live(conn, path)
+    refute has_element?(reloaded, "#publish-event")
+    assert has_element?(reloaded, "#event-operations", "Summer Cup")
+    assert has_element?(reloaded, "#event-operations", "16 Jan 2027")
+    assert has_element?(reloaded, "#event-operations", "Published")
+  end
+
   test "an empty catalog directs admins to course setup" do
-    event = %{id: Ecto.UUID.generate(), admin?: true}
+    event = %{id: Ecto.UUID.generate(), admin?: true, state: :draft}
 
     html =
       render_component(&Components.operations/1,

@@ -5,6 +5,7 @@ defmodule GolfScoringWeb.Admin.DashboardLive do
 
   alias GolfScoring.Accounts.StaffUser
   alias GolfScoring.Competition
+  alias GolfScoring.Competition.Event
   alias GolfScoring.Competition.Services.CreateEvent
   alias GolfScoring.Competition.Services.EventOperations
   alias GolfScoring.Repo
@@ -68,6 +69,28 @@ defmodule GolfScoringWeb.Admin.DashboardLive do
      socket
      |> load(if(data.selected, do: data.selected.id, else: socket.assigns.requested))
      |> assign(:opening_notice, opening_notice(result))}
+  end
+
+  def handle_event("publish_event", params, socket) do
+    %{event_id: event_id, current_staff_user: staff, requested: requested} = socket.assigns
+
+    with true <- is_binary(event_id) and params["event_id"] == event_id,
+         %Event{state: :draft} = event <- Repo.get(Event, event_id),
+         {:ok, _} <-
+           Competition.publish_event(event, Map.take(params, ["event_name", "playing_date"]),
+             actor: staff
+           ) do
+      {:noreply, socket |> load(event_id) |> put_flash(:info, "Event published.")}
+    else
+      _ ->
+        {:noreply,
+         socket
+         |> load(requested || event_id)
+         |> put_flash(
+           :error,
+           "Could not publish. Check the event name, playing date, rounds and your access."
+         )}
+    end
   end
 
   def handle_event("create_round", params, socket) do
