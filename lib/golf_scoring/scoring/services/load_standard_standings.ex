@@ -58,18 +58,26 @@ defmodule GolfScoring.Scoring.Services.LoadStandardStandings do
 
   @doc "Loads both locked tracks for authorized staff from a single snapshot."
   def run_both_for_staff(actor, event_id, round_id) do
+    read_boards(actor, event_id, round_id, &{:ok, &1})
+  end
+
+  def leaderboard_snapshot_for_staff(actor, event_id, round_id) do
+    read_boards(actor, event_id, round_id, fn board ->
+      {:ok, %{board: board, side_labels: side_labels(event_id, round_id)}}
+    end)
+  end
+
+  defp read_boards(actor, event_id, round_id, render) do
     with_combined_snapshot(actor, event_id, round_id, fn
       {:ok, board, _sides} ->
         official? = Repo.get!(Round, round_id).state == :finalized
 
-        {:ok,
-         %{
-           side_labels: side_labels(event_id, round_id),
-           standard: label_rows(board.standard, official?),
-           mystery: label_rows(board.mystery, official?),
-           pending_message: board.pending_message,
-           official?: official?
-         }}
+        render.(%{
+          standard: label_rows(board.standard, official?),
+          mystery: label_rows(board.mystery, official?),
+          pending_message: board.pending_message,
+          official?: official?
+        })
 
       error ->
         error

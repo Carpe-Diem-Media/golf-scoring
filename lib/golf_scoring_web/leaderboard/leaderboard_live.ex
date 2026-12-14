@@ -53,10 +53,10 @@ defmodule GolfScoringWeb.Leaderboard.LeaderboardLive do
   defp refresh(socket) do
     %{staff: staff, event_id: event, round_id: round} = socket.assigns
 
-    case Scoring.load_leaderboard_for_staff(staff, event, round) do
-      {:ok, board} ->
+    case Scoring.load_leaderboard_snapshot_for_staff(staff, event, round) do
+      {:ok, %{board: board} = snapshot} ->
         now = DateTime.utc_now()
-        snapshot = %{id: DateTime.to_unix(now, :microsecond), board: board}
+        snapshot = Map.put(snapshot, :id, DateTime.to_unix(now, :microsecond))
 
         # Streams discard the client diff after rendering, so purging the DOM
         # also removes the last retained copy of the standings.
@@ -110,7 +110,7 @@ defmodule GolfScoringWeb.Leaderboard.LeaderboardLive do
           </div>
           <div id="standings-snapshots" phx-update="stream">
             <div
-              :for={{id, %{board: board}} <- @streams.snapshots}
+              :for={{id, %{board: board, side_labels: labels}} <- @streams.snapshots}
               id={id}
               phx-hook="LeaderboardCache"
               data-snapshot-at={DateTime.to_iso8601(@snapshot_at)}
@@ -133,7 +133,7 @@ defmodule GolfScoringWeb.Leaderboard.LeaderboardLive do
                   <Components.standings
                     id="mystery-standings"
                     caption={"#{Components.publication(board)} Mystery standings"}
-                    side_labels={board.side_labels}
+                    side_labels={labels}
                     rows={board.mystery}
                   />
                 </section>
@@ -142,7 +142,7 @@ defmodule GolfScoringWeb.Leaderboard.LeaderboardLive do
                   <Components.standings
                     id="standard-standings"
                     caption={"#{Components.publication(board)} Standard standings"}
-                    side_labels={board.side_labels}
+                    side_labels={labels}
                     rows={board.standard}
                   />
                 </section>
