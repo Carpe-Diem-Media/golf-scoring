@@ -44,6 +44,11 @@ async function keyboardSignIn() {
   await close.press("Enter");
   await expect(menu).toBeFocused();
   await expect(page.locator("#staff-mobile-nav")).toBeHidden();
+  await menu.press("Enter");
+  await page.locator("#staff-mobile-nav a").last().press("Tab");
+  await expect(page.locator("#staff-shell-main :focus")).toHaveCount(1);
+  await expect(page.locator("#staff-mobile-nav")).toBeHidden();
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
   await page.close();
 }
 

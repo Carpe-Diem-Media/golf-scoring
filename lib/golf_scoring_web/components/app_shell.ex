@@ -148,6 +148,11 @@ defmodule GolfScoringWeb.AppShell do
 
           this.onToggle = () => this.setOpen(!this.isOpen())
           this.onClose = () => { this.setOpen(false); this.toggleBtn.focus() }
+          this.onFocusIn = (event) => {
+            if (this.isOpen() && !this.drawer.contains(event.target) && event.target !== this.toggleBtn) {
+              this.setOpen(false)
+            }
+          }
           this.onKeydown = (event) => {
             if (event.key === "Escape" && this.isOpen()) {
               event.preventDefault()
@@ -157,12 +162,14 @@ defmodule GolfScoringWeb.AppShell do
 
           this.toggleBtn?.addEventListener("click", this.onToggle)
           this.closeBtn?.addEventListener("click", this.onClose)
+          document.addEventListener("focusin", this.onFocusIn)
           document.addEventListener("keydown", this.onKeydown)
           this.setOpen(false)
         },
         destroyed() {
           this.toggleBtn?.removeEventListener("click", this.onToggle)
           this.closeBtn?.removeEventListener("click", this.onClose)
+          document.removeEventListener("focusin", this.onFocusIn)
           document.removeEventListener("keydown", this.onKeydown)
         },
         isOpen() {
