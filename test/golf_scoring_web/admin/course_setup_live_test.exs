@@ -161,11 +161,11 @@ defmodule GolfScoringWeb.Admin.CourseSetupLiveTest do
 
     render_submit(element(view, "#tee-profile-form"), %{
       "tee_profile" => %{
-        "tee_set_id" => tee_set_id,
+        "marker" => "Competition",
         "rating_label" => "Competition White",
         "course_rating" => "70.8",
         "slope_rating" => "127",
-        "total_par" => to_string(total_par),
+        "total_par" => "999",
         "hole_ratings" => hole_ratings_params
       }
     })
@@ -239,6 +239,124 @@ defmodule GolfScoringWeb.Admin.CourseSetupLiveTest do
       )
 
     assert holes_after == holes_before
+  end
+
+  test "a copied scorecard is an independent draft, validates indexes and cannot replace its source",
+       %{conn: conn} do
+    event = create_event!()
+    admin = create_event_admin!(event)
+
+    {:ok, view, _} =
+      live(authenticate(conn, admin.email), ~p"/admin/events/#{event.id}/course-setup")
+
+    render_submit(element(view, "#course-create-form"), %{
+      "course" => %{"name" => "Copy Links", "location" => "ZA"}
+    })
+
+    holes =
+      Repo.all(
+        from h in CourseHole,
+          join: c in GolfScoring.GolfCatalog.Course,
+          on: c.id == h.course_id,
+          where: c.name == "Copy Links",
+          order_by: h.hole_number
+      )
+
+    [first, second | _] = holes
+
+    rows =
+      Map.new(holes, fn h ->
+        {h.id, %{"par" => "4", "stroke_index" => to_string(h.hole_number), "distance_m" => "350"}}
+      end)
+
+    card = %{
+      "marker" => "White",
+      "rating_label" => "Men’s",
+      "course_rating" => "71.2",
+      "slope_rating" => "121",
+      "hole_ratings" => rows
+    }
+
+    save = fn params ->
+      render_submit(element(view, "#tee-profile-form"), %{"tee_profile" => params})
+    end
+
+    save.(card)
+
+    profiles =
+      from p in TeeRatingProfile,
+        join: tee in GolfScoring.GolfCatalog.TeeSet,
+        on: tee.id == p.tee_set_id,
+        where: tee.course_id == ^first.course_id
+
+    source = Repo.get_by!(profiles, rating_label: "Men’s")
+    render_click(element(view, "#copy-women"))
+    assert has_element?(view, "#copy-notice", "Men’s")
+    assert has_element?(view, "#card-hole-1 option[selected][value='4']")
+    assert has_element?(view, "#card-hole-1 input[value='350']")
+    assert has_element?(view, "input[name='tee_profile[course_rating]'][value='71.2']")
+    assert has_element?(view, "input[name='tee_profile[slope_rating]'][value='121']")
+    assert has_element?(view, "input[name='tee_profile[marker]'][value='White']")
+    assert Repo.aggregate(profiles, :count) == 1
+
+    changed =
+      card
+      |> put_in(["hole_ratings", first.id, "par"], "5")
+      |> put_in(["hole_ratings", first.id, "distance_m"], "322")
+
+    save.(changed)
+    assert has_element?(view, "#scorecard-error", "already exist")
+
+    copy =
+      changed
+      |> Map.merge(%{
+        "marker" => "Red",
+        "rating_label" => "Women’s",
+        "slope_rating" => "119",
+        "course_rating" => "72.4"
+      })
+      |> put_in(["hole_ratings", first.id, "stroke_index"], "2")
+
+    save.(copy)
+    assert has_element?(view, "#scorecard-error", "exactly once")
+    assert has_element?(view, "#card-hole-2 select[aria-invalid=true]")
+    assert has_element?(view, "#total-par", "73")
+    save.(put_in(copy, ["hole_ratings", second.id, "stroke_index"], "19"))
+    assert has_element?(view, "#scorecard-error", "exactly once")
+    assert Repo.aggregate(profiles, :count) == 1
+
+    valid = put_in(copy, ["hole_ratings", second.id, "stroke_index"], "1")
+    save.(put_in(valid, ["hole_ratings", first.id, "plus_stroke_order"], "1"))
+    assert has_element?(view, "#scorecard-error")
+    refute Repo.get_by(GolfScoring.GolfCatalog.TeeSet, course_id: first.course_id, name: "Red")
+
+    save.(put_in(valid, ["hole_ratings", first.id, "plus_stroke_order"], ""))
+    target = Repo.get_by!(profiles, rating_label: "Women’s")
+    refute target.tee_set_id == source.tee_set_id
+    assert target.total_par == 73
+    assert target.slope_rating == 119
+    assert D.equal?(target.course_rating, D.new("72.4"))
+
+    assert [%{par: 5, distance_m: 322, stroke_index: 2}, %{stroke_index: 1} | _] =
+             target.hole_ratings
+
+    save.(Map.put(valid, "slope_rating", "125"))
+    assert Repo.get!(TeeRatingProfile, target.id).slope_rating == 125
+    assert Repo.get!(TeeRatingProfile, source.id) == source
+    render_click(element(view, "#tee-profile-list button", "Men’s"))
+    assert has_element?(view, "#total-par", "72")
+    save.(Map.put(card, "slope_rating", "123"))
+    assert Repo.get!(TeeRatingProfile, target.id).slope_rating == 125
+    assert Repo.get!(TeeRatingProfile, source.id).slope_rating == 123
+
+    other_admin = create_event_admin!(event)
+
+    {:ok, _} =
+      Accounts.revoke_event_staff_role(active_assignment(event, admin), actor: other_admin)
+
+    save.(Map.put(card, "slope_rating", "130"))
+    assert has_element?(view, "#scorecard-error", "active event administrator")
+    assert Repo.get!(TeeRatingProfile, source.id).slope_rating == 123
   end
 
   defp authenticate(conn, email) do

@@ -7,8 +7,11 @@ defmodule GolfScoringWeb.Admin.CourseSetupLive do
   alias GolfScoring.Accounts.StaffUser
   alias GolfScoring.GolfCatalog
   alias GolfScoring.GolfCatalog.Services.CreateStandardCourse
+  alias GolfScoring.GolfCatalog.Services.SaveScorecard
   alias GolfScoring.Repo
   alias GolfScoringWeb.Admin.InputParsing
+
+  alias GolfScoringWeb.Admin.TeeScorecard
 
   @impl true
   def mount(%{"event_id" => event_id}, _session, socket) do
@@ -20,12 +23,11 @@ defmodule GolfScoringWeb.Admin.CourseSetupLive do
       {:ok,
        socket
        |> assign(:current_staff_user, fresh)
-       |> assign(:page_title, "Course catalog setup")
+       |> assign(:page_title, "Course setup")
        |> assign(:current_path, ~p"/admin/events/#{event_uuid}/course-setup")
        |> assign(:event_id, event_uuid)
        |> assign(:dashboard_path, ~p"/admin?#{[event_id: event_uuid]}")
        |> assign(:round_id, nil)
-       |> assign(:can_mutate, true)
        |> assign(:courses, list_active_courses())
        |> assign(:selected_course_id, nil)
        |> assign(:course_holes, [])
@@ -54,7 +56,7 @@ defmodule GolfScoringWeb.Admin.CourseSetupLive do
          socket
          |> put_flash(
            :info,
-           "Course created with 18 holes. Add a tee set to enter scorecard details."
+           "Course created with 18 holes. Enter the tee marker and ratings below."
          )
          |> assign(:courses, list_active_courses())
          |> assign(:selected_course_id, course.id)
@@ -71,15 +73,16 @@ defmodule GolfScoringWeb.Admin.CourseSetupLive do
 
   @impl true
   def handle_event("select_course", %{"course_id" => course_id}, socket) do
-    case Ecto.UUID.cast(course_id) do
-      {:ok, course_uuid} ->
+    case Enum.find(socket.assigns.courses, &(&1.id == course_id)) do
+      %{id: course_uuid} ->
         {:noreply,
          socket
+         |> clear_flash()
          |> assign(:selected_course_id, course_uuid)
          |> refresh_course_details(course_uuid)}
 
-      :error ->
-        {:noreply, put_flash(socket, :error, "Invalid Course selection.")}
+      nil ->
+        {:noreply, put_flash(socket, :error, "Choose an active course.")}
     end
   end
 
@@ -101,7 +104,7 @@ defmodule GolfScoringWeb.Admin.CourseSetupLive do
             {:noreply,
              socket
              |> put_flash(:info, "Course hole saved.")
-             |> refresh_course_details(course_id)}
+             |> assign(:course_holes, list_course_holes(course_id))}
 
           {:error, %Ash.Error.Forbidden{}} ->
             {:noreply,
@@ -126,7 +129,7 @@ defmodule GolfScoringWeb.Admin.CourseSetupLive do
         {:noreply,
          socket
          |> put_flash(:info, "Tee set saved.")
-         |> refresh_course_details(course_id)}
+         |> assign(:tee_sets, list_tee_sets(course_id))}
 
       {:error, %Ash.Error.Forbidden{}} ->
         {:noreply,
@@ -138,48 +141,81 @@ defmodule GolfScoringWeb.Admin.CourseSetupLive do
   end
 
   @impl true
-  def handle_event("configure_tee_profile", %{"tee_profile" => params}, socket) do
-    staff = Repo.get!(StaffUser, socket.assigns.current_staff_user.id)
-    event_id = socket.assigns.event_id
-    course_id = socket.assigns.selected_course_id
-    course_holes = socket.assigns.course_holes
-
-    with {:ok, tee_set_id} <- InputParsing.parse_uuid(params["tee_set_id"]),
-         {:ok, slope_rating} <- InputParsing.parse_positive_integer(params["slope_rating"]),
-         {:ok, total_par} <- InputParsing.parse_positive_integer(params["total_par"]),
-         {:ok, course_rating} <- InputParsing.parse_decimal(params["course_rating"]),
-         {:ok, hole_ratings} <- build_hole_ratings(params, course_holes),
-         rating_label when is_binary(rating_label) <- present_string(params["rating_label"]) do
-      attrs = %{
-        tee_set_id: tee_set_id,
-        rating_label: rating_label,
-        course_rating: course_rating,
-        slope_rating: slope_rating,
-        total_par: total_par,
-        hole_ratings: hole_ratings
-      }
-
-      case GolfCatalog.configure_tee_rating_profile(event_id, attrs, actor: staff) do
-        {:ok, _} ->
-          {:noreply,
-           socket
-           |> put_flash(:info, "Tee rating profile saved.")
-           |> refresh_course_details(course_id)}
-
-        {:error, %Ash.Error.Forbidden{}} ->
-          {:noreply,
-           put_flash(socket, :error, "Catalog changes require an active Event Admin role.")}
-
-        {:error, _} ->
-          {:noreply, put_flash(socket, :error, "Could not save the Tee rating profile.")}
-      end
-    else
-      {:error, :invalid_input} ->
-        {:noreply, put_flash(socket, :error, "Tee profile fields must be valid.")}
-
-      _ ->
-        {:noreply, put_flash(socket, :error, "Rating label is required.")}
+  def handle_event("edit_profile", %{"id" => id}, socket) do
+    case Enum.find(socket.assigns.tee_profiles, &(&1.id == id)) do
+      nil -> {:noreply, put_flash(socket, :error, "Select a saved profile.")}
+      profile -> {:noreply, load_profile(clear_flash(socket), profile)}
     end
+  end
+
+  def handle_event("new_profile", _, socket), do: {:noreply, draft(clear_flash(socket), %{}, nil)}
+
+  def handle_event("copy_women", _, socket) do
+    case Enum.find(socket.assigns.tee_profiles, &(&1.id == socket.assigns.editing_id)) do
+      nil ->
+        {:noreply, put_flash(socket, :error, "Save the starting profile first.")}
+
+      profile ->
+        params = profile_params(socket, profile)
+
+        case TeeScorecard.parse(socket.assigns.course_holes, params) do
+          {:ok, _, _} ->
+            copy = Map.put(params, "rating_label", "Women’s")
+
+            {:noreply,
+             draft(clear_flash(socket), copy, nil) |> assign(:copied_from, profile.rating_label)}
+
+          _ ->
+            {:noreply,
+             put_flash(socket, :error, "Complete and save this scorecard before copying.")}
+        end
+    end
+  end
+
+  def handle_event("review_profile", %{"tee_profile" => params}, socket) do
+    {:noreply, assign(clear_flash(socket), card: params, card_error: nil, dirty: true)}
+  end
+
+  def handle_event("configure_tee_profile", %{"tee_profile" => params}, socket) do
+    %{event_id: event, selected_course_id: course, course_holes: holes, current_staff_user: staff} =
+      socket.assigns
+
+    with {:ok, marker, attrs} <- TeeScorecard.parse(holes, params),
+         {:ok, profile} <-
+           SaveScorecard.run(event, course, marker, attrs, socket.assigns.editing_id, staff) do
+      {:noreply,
+       socket
+       |> refresh_course_details(course)
+       |> load_profile(profile)
+       |> put_flash(:info, "Scorecard saved.")}
+    else
+      {:error, reason} ->
+        {:noreply, assign(socket, card: params, dirty: true, card_error: card_error(reason))}
+    end
+  end
+
+  defp card_error(:profile_exists),
+    do:
+      "That marker and profile already exist. Choose a different name or open the saved profile to edit it."
+
+  defp card_error(%Ash.Error.Forbidden{}),
+    do: "Only an active event administrator can save a scorecard."
+
+  defp card_error(message) when is_binary(message), do: message
+
+  defp card_error(_),
+    do: "Could not save this scorecard. Check the ratings and any plus stroke order."
+
+  defp draft(socket, params, id) do
+    assign(socket, card: params, editing_id: id, copied_from: nil, dirty: false, card_error: nil)
+  end
+
+  defp load_profile(socket, profile),
+    do: draft(socket, profile_params(socket, profile), profile.id)
+
+  defp profile_params(socket, profile) do
+    tee = Enum.find(socket.assigns.tee_sets, &(&1.id == profile.tee_set_id))
+    TeeScorecard.from_profile(profile, tee.name)
   end
 
   @impl true
@@ -199,152 +235,117 @@ defmodule GolfScoringWeb.Admin.CourseSetupLive do
           %{label: "Course setup"}
         ]}
       >
-        <section id="course-setup" class="space-y-6">
-          <%= if @can_mutate do %>
-            <div class="rounded-2xl border border-base-300 bg-base-100 p-6 shadow-sm space-y-4">
-              <h2 class="text-lg font-semibold">Create Course</h2>
-              <.form id="course-create-form" for={%{}} phx-submit="create_course">
-                <div class="grid gap-3 sm:grid-cols-2">
-                  <.input name="course[name]" type="text" label="Name" value="" required />
-                  <.input name="course[location]" type="text" label="Location" value="" required />
-                </div>
-                <button id="course-create-button" type="submit" class="btn btn-primary mt-4">
-                  Create Course
-                </button>
-              </.form>
-            </div>
-
-            <div class="rounded-2xl border border-base-300 bg-base-100 p-6 shadow-sm space-y-4">
-              <h2 class="text-lg font-semibold">Select Course</h2>
-              <.form id="course-select-form" for={%{}} phx-change="select_course">
-                <.input
-                  id="course-select"
-                  name="course_id"
-                  type="select"
-                  label="Course"
-                  value={@selected_course_id || ""}
-                  options={Enum.map(@courses, &{&1.name, &1.id})}
-                  prompt="Choose a course"
-                />
-              </.form>
-            </div>
-
-            <%= if @selected_course_id do %>
-              <div class="rounded-2xl border border-base-300 bg-base-100 p-6 shadow-sm space-y-4">
-                <h2 class="text-lg font-semibold">Course holes</h2>
-                <ul id="course-hole-list" class="text-sm space-y-1">
-                  <li :for={hole <- @course_holes}>
-                    Hole {hole.hole_number} · id {hole.id}
-                  </li>
-                </ul>
-                <.form id="course-hole-form" for={%{}} phx-submit="configure_hole">
-                  <.input name="hole[hole_number]" type="number" label="Hole number" value="" />
-                  <button id="course-hole-save-button" type="submit" class="btn btn-primary mt-3">
-                    Save hole
-                  </button>
-                </.form>
-              </div>
-
-              <div class="rounded-2xl border border-base-300 bg-base-100 p-6 shadow-sm space-y-4">
-                <h2 class="text-lg font-semibold">Tee sets</h2>
-                <ul id="tee-set-list" class="text-sm space-y-1">
-                  <li :for={tee <- @tee_sets}>{tee.name}</li>
-                </ul>
-                <.form id="tee-set-form" for={%{}} phx-submit="configure_tee_set">
-                  <.input
-                    name="tee_set[name]"
-                    type="text"
-                    label="Tee set name"
-                    value=""
-                    placeholder="e.g. White"
-                  />
-                  <button id="tee-set-save-button" type="submit" class="btn btn-primary mt-3">
-                    Save tee set
-                  </button>
-                </.form>
-              </div>
-
-              <div
-                :if={@tee_sets != []}
-                class="rounded-2xl border border-base-300 bg-base-100 p-6 shadow-sm space-y-4"
+        <section id="course-setup" class="space-y-5">
+          <div class="course-panel">
+            <.form id="course-select-form" for={%{}} phx-change="select_course">
+              <.input
+                id="course-select"
+                name="course_id"
+                type="select"
+                label="Use an existing course"
+                value={@selected_course_id}
+                class="course-control"
+                options={Enum.map(@courses, &{&1.name, &1.id})}
+                prompt="Choose a course"
+              />
+            </.form>
+            <details id="new-course" open={is_nil(@selected_course_id)}>
+              <summary class="cursor-pointer py-3 font-semibold text-fairway">
+                Create a new course
+              </summary>
+              <.form
+                id="course-create-form"
+                for={%{}}
+                phx-submit="create_course"
+                class="grid items-end gap-3 sm:grid-cols-[1fr_1fr_auto]"
               >
-                <h2 class="text-lg font-semibold">Tee rating profiles</h2>
-                <ul id="tee-profile-list" class="text-sm space-y-1">
-                  <li :for={profile <- @tee_profiles}>{profile.rating_label}</li>
-                </ul>
-                <.form id="tee-profile-form" for={%{}} phx-submit="configure_tee_profile">
-                  <.input
-                    name="tee_profile[tee_set_id]"
-                    type="select"
-                    label="Tee set"
-                    value=""
-                    options={Enum.map(@tee_sets, &{&1.name, &1.id})}
-                    prompt="Choose tee set"
-                  />
-                  <.input
-                    name="tee_profile[rating_label]"
-                    type="text"
-                    label="Rating label"
-                    value=""
-                    placeholder="e.g. Competition White"
-                  />
-                  <.input
-                    name="tee_profile[course_rating]"
-                    type="text"
-                    label="Course rating"
-                    value=""
-                    placeholder="e.g. 70.8"
-                  />
-                  <.input
-                    name="tee_profile[slope_rating]"
-                    type="number"
-                    label="Slope"
-                    value=""
-                    placeholder="55–155"
-                  />
-                  <.input
-                    name="tee_profile[total_par]"
-                    type="number"
-                    label="Total par"
-                    value=""
-                    placeholder="Sum of hole pars"
-                  />
-                  <div id="tee-profile-hole-ratings" class="mt-4 space-y-3">
-                    <h3 class="text-sm font-semibold">Per-hole ratings</h3>
-                    <%= for hole <- @course_holes do %>
-                      <div class="grid gap-2 rounded-lg border border-base-200 p-3 sm:grid-cols-4">
-                        <p class="text-sm font-medium sm:col-span-4">
-                          Physical hole {hole.hole_number}
-                        </p>
-                        <.input
-                          name={"tee_profile[hole_ratings][#{hole.id}][par]"}
-                          type="number"
-                          label="Par"
-                          value=""
-                          placeholder="3–5"
-                        />
-                        <.input
-                          name={"tee_profile[hole_ratings][#{hole.id}][stroke_index]"}
-                          type="number"
-                          label="Stroke index"
-                          value=""
-                          placeholder="1–18"
-                        />
-                        <.input
-                          name={"tee_profile[hole_ratings][#{hole.id}][distance_m]"}
-                          type="number"
-                          label="Distance (m)"
-                          value=""
-                        />
-                      </div>
-                    <% end %>
-                  </div>
-                  <button id="tee-profile-save-button" type="submit" class="btn btn-primary mt-3">
-                    Save tee profile
-                  </button>
-                </.form>
+                <.input
+                  name="course[name]"
+                  label="Course name"
+                  value=""
+                  required
+                  class="course-control"
+                />
+                <.input
+                  name="course[location]"
+                  label="Location"
+                  value=""
+                  required
+                  class="course-control"
+                />
+                <button id="course-create-button" class="course-action" phx-disable-with="Creating…">Create course</button>
+              </.form>
+            </details>
+          </div>
+          <%= if @selected_course_id do %>
+            <div class="course-panel space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h2 class="text-xl font-semibold">Tee profiles</h2>
+                <button
+                  :if={@tee_profiles != []}
+                  type="button"
+                  class="course-secondary"
+                  phx-click="new_profile"
+                  data-confirm={@dirty && "Discard unsaved scorecard changes?"}
+                >New profile</button>
               </div>
-            <% end %>
+              <div id="tee-profile-list" class="flex flex-wrap gap-2">
+                <button
+                  :for={profile <- @tee_profiles}
+                  type="button"
+                  phx-click="edit_profile"
+                  phx-value-id={profile.id}
+                  aria-pressed={to_string(@editing_id == profile.id)}
+                  class="course-secondary aria-pressed:bg-fairway-soft"
+                  data-confirm={@dirty && "Discard unsaved scorecard changes?"}
+                >
+                  {profile.marker} · {profile.rating_label} · Par {profile.total_par}
+                </button>
+              </div>
+              <details>
+                <summary class="cursor-pointer py-2 text-sm font-medium">
+                  Manage physical holes and tee markers
+                </summary>
+                <ol id="course-hole-list" class="flex flex-wrap gap-2 py-3 text-sm">
+                  <li :for={hole <- @course_holes}>Hole {hole.hole_number}</li>
+                </ol>
+                <div class="grid gap-3 sm:grid-cols-2">
+                  <.form id="course-hole-form" for={%{}} phx-submit="configure_hole">
+                    <.input
+                      name="hole[hole_number]"
+                      type="number"
+                      label="Additional hole number"
+                      min="1"
+                      required
+                      value=""
+                      class="course-control"
+                    />
+                    <button id="course-hole-save-button" class="course-secondary">Add hole</button>
+                  </.form>
+                  <.form id="tee-set-form" for={%{}} phx-submit="configure_tee_set">
+                    <.input
+                      name="tee_set[name]"
+                      label="Physical marker"
+                      required
+                      value=""
+                      class="course-control"
+                    />
+                    <button id="tee-set-save-button" class="course-secondary">Add marker</button>
+                  </.form>
+                </div>
+              </details>
+            </div>
+            <.scorecard
+              :if={@course_holes != []}
+              holes={@course_holes}
+              card={@card}
+              tee_sets={@tee_sets}
+              editing_id={@editing_id}
+              copied_from={@copied_from}
+              dirty={@dirty}
+              error={@card_error}
+              allocation={TeeScorecard.allocation(@course_holes, @card)}
+            />
           <% end %>
         </section>
       </AppShell.staff>
@@ -352,8 +353,197 @@ defmodule GolfScoringWeb.Admin.CourseSetupLive do
     """
   end
 
+  defp scorecard(assigns) do
+    ~H"""
+    <.form
+      id="tee-profile-form"
+      for={%{}}
+      phx-change="review_profile"
+      phx-submit="configure_tee_profile"
+      class="course-panel space-y-5"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <h2 class="text-xl font-semibold">
+          {if @editing_id, do: "Saved scorecard", else: "New scorecard"}
+        </h2>
+        <button
+          :if={@editing_id && !@dirty}
+          id="copy-women"
+          type="button"
+          class="course-action"
+          phx-click="copy_women"
+        >
+          Create women’s profile from this card
+        </button>
+      </div>
+      <p
+        :if={@copied_from}
+        id="copy-notice"
+        tabindex="-1"
+        phx-mounted={JS.focus()}
+        class="rounded-lg bg-fairway-soft p-3 text-fairway"
+      >
+        Copied from {@copied_from}. Review the marker, ratings and holes before saving this separate profile.
+      </p>
+      <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <.input
+          name="tee_profile[marker]"
+          label="Tee marker"
+          list="tee-markers"
+          class="course-control"
+          value={@card["marker"]}
+          required
+        />
+        <datalist id="tee-markers"><option :for={tee <- @tee_sets} value={tee.name} /></datalist>
+        <.input
+          name="tee_profile[rating_label]"
+          label="Profile name"
+          class="course-control"
+          value={@card["rating_label"]}
+          required
+        />
+        <.input
+          name="tee_profile[course_rating]"
+          type="number"
+          label="Course rating"
+          class="course-control"
+          min="0.1"
+          step="0.1"
+          value={@card["course_rating"]}
+          required
+        />
+        <.input
+          name="tee_profile[slope_rating]"
+          type="number"
+          label="Slope rating"
+          class="course-control"
+          min="55"
+          max="155"
+          value={@card["slope_rating"]}
+          required
+        />
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-4">
+        <h3 class="font-semibold">Hole ratings</h3>
+        <output id="total-par" class="font-semibold">Total par {TeeScorecard.par(@holes, @card)}</output>
+      </div>
+      <div :if={@allocation.missing != []} class="text-sm" aria-live="polite">
+        <p :if={@allocation.duplicates != []} class="font-semibold text-red-700 dark:text-red-300">
+          Repeated stroke indexes: {Enum.join(@allocation.duplicates, ", ")}
+        </p>
+        Unused stroke indexes: {Enum.join(@allocation.missing, ", ")}
+      </div>
+      <div id="tee-profile-hole-ratings" class="grid gap-5 xl:grid-cols-2">
+        <fieldset :for={{nine, i} <- Enum.with_index(Enum.chunk_every(@holes, 9))} class="min-w-0">
+          <legend class="w-full rounded-lg bg-fairway-soft px-3 py-2 font-semibold text-fairway">
+            {nine_label(i)} · Par {TeeScorecard.par(nine, @card)}
+          </legend>
+          <div class="hole-row text-xs font-semibold" aria-hidden="true">
+            <span>Hole</span><span>Par</span><span>Index</span><span>Metres</span>
+          </div>
+          <.hole_row
+            :for={hole <- nine}
+            hole={hole}
+            row={TeeScorecard.row(@card, hole)}
+            standard={length(@holes) == 18}
+            duplicates={@allocation.duplicates}
+          />
+        </fieldset>
+      </div>
+      <details>
+        <summary class="cursor-pointer py-2">Plus stroke order (optional)</summary>
+        <p class="text-sm">Leave blank or use each order from 1 to 8 once.</p>
+        <div class="grid grid-cols-3 gap-2 sm:grid-cols-6">
+          <.input
+            :for={hole <- @holes}
+            type="number"
+            min="1"
+            max="8"
+            label={"Hole #{hole.hole_number}"}
+            class="course-control"
+            name={"tee_profile[hole_ratings][#{hole.id}][plus_stroke_order]"}
+            value={TeeScorecard.row(@card, hole)["plus_stroke_order"]}
+          />
+        </div>
+      </details>
+      <p :if={@error} role="alert" id="scorecard-error" class="rounded-lg bg-red-50 p-3 text-red-950">
+        {@error}
+      </p>
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <button
+          :if={@editing_id && !@dirty}
+          type="button"
+          phx-click="copy_women"
+          class="course-secondary"
+        >Copy to women’s profile</button>
+        <span :if={!@editing_id || @dirty} class="text-sm">Check the values against the course scorecard.</span>
+        <button id="tee-profile-save-button" class="course-action" phx-disable-with="Saving…">{if @editing_id,
+          do: "Save changes",
+          else: "Save profile"}</button>
+      </div>
+    </.form>
+    """
+  end
+
+  defp nine_label(0), do: "Front nine"
+  defp nine_label(1), do: "Back nine"
+  defp nine_label(i), do: "Section #{i + 1}"
+
+  defp hole_row(assigns) do
+    assigns = assign(assigns, :prefix, "tee_profile[hole_ratings][#{assigns.hole.id}]")
+
+    ~H"""
+    <div class="hole-row" id={"card-hole-#{@hole.hole_number}"}>
+      <span class="font-semibold">{@hole.hole_number}</span>
+      <.input
+        type="select"
+        name={@prefix <> "[par]"}
+        aria-label={"Hole #{@hole.hole_number} par"}
+        class="course-control"
+        value={@row["par"]}
+        options={Enum.to_list(3..7)}
+        prompt="–"
+        required
+      />
+      <%= if @standard do %>
+        <.input
+          type="select"
+          name={@prefix <> "[stroke_index]"}
+          aria-label={"Hole #{@hole.hole_number} stroke index"}
+          class="course-control"
+          aria-invalid={to_string(@row["stroke_index"] in @duplicates)}
+          value={@row["stroke_index"]}
+          options={Enum.to_list(1..18)}
+          prompt="–"
+          required
+        />
+      <% else %>
+        <.input
+          type="number"
+          name={@prefix <> "[stroke_index]"}
+          aria-label={"Hole #{@hole.hole_number} stroke index"}
+          class="course-control"
+          min="1"
+          value={@row["stroke_index"]}
+          required
+        />
+      <% end %>
+      <.input
+        type="number"
+        name={@prefix <> "[distance_m]"}
+        aria-label={"Hole #{@hole.hole_number} metres"}
+        class="course-control"
+        min="1"
+        value={@row["distance_m"]}
+      />
+    </div>
+    """
+  end
+
   defp refresh_course_details(socket, course_id) do
-    assign(socket,
+    socket
+    |> draft(%{"rating_label" => "Men’s"}, nil)
+    |> assign(
       course_holes: list_course_holes(course_id),
       tee_sets: list_tee_sets(course_id),
       tee_profiles: list_tee_profiles(course_id)
@@ -362,9 +552,11 @@ defmodule GolfScoringWeb.Admin.CourseSetupLive do
 
   defp list_active_courses do
     Repo.query!(
-      "SELECT id::text, name FROM courses WHERE status = 'active' ORDER BY inserted_at DESC"
+      "SELECT id::text, name, location FROM courses WHERE status = 'active' ORDER BY inserted_at DESC"
     ).rows
-    |> Enum.map(fn [id, name] -> %{id: Ecto.UUID.cast!(id), name: name} end)
+    |> Enum.map(fn [id, name, location] ->
+      %{id: id, name: Enum.join(Enum.reject([name, location], &is_nil/1), " · ")}
+    end)
   end
 
   defp list_course_holes(course_id) do
@@ -384,51 +576,16 @@ defmodule GolfScoringWeb.Admin.CourseSetupLive do
   end
 
   defp list_tee_profiles(course_id) do
-    Repo.query!(
-      """
-      SELECT p.id::text, p.rating_label
-      FROM tee_rating_profiles p
-      INNER JOIN tee_sets t ON t.id = p.tee_set_id
-      WHERE t.course_id = $1::uuid
-      ORDER BY p.rating_label
-      """,
-      [Ecto.UUID.dump!(course_id)]
-    ).rows
-    |> Enum.map(fn [id, label] -> %{id: Ecto.UUID.cast!(id), rating_label: label} end)
+    import Ecto.Query
+
+    Repo.all(
+      from p in GolfCatalog.TeeRatingProfile,
+        join: t in GolfCatalog.TeeSet,
+        on: t.id == p.tee_set_id,
+        where: t.course_id == ^course_id,
+        order_by: [t.name, p.rating_label],
+        select: {p, t.name}
+    )
+    |> Enum.map(fn {profile, marker} -> Map.put(profile, :marker, marker) end)
   end
-
-  defp build_hole_ratings(params, course_holes) when is_list(course_holes) do
-    ratings_params = Map.get(params, "hole_ratings", %{})
-
-    course_holes
-    |> Enum.reduce_while({:ok, []}, fn hole, {:ok, acc} ->
-      hole_params = Map.get(ratings_params, to_string(hole.id), %{})
-
-      with {:ok, par} <- InputParsing.parse_positive_integer(hole_params["par"]),
-           {:ok, stroke_index} <- InputParsing.parse_positive_integer(hole_params["stroke_index"]),
-           {:ok, distance_m} <-
-             InputParsing.parse_optional_positive_integer(hole_params["distance_m"]) do
-        rating = %{
-          course_hole_id: hole.id,
-          par: par,
-          stroke_index: stroke_index,
-          distance_m: distance_m
-        }
-
-        {:cont, {:ok, [rating | acc]}}
-      else
-        {:error, :invalid_input} -> {:halt, {:error, :invalid_input}}
-      end
-    end)
-    |> case do
-      {:ok, ratings} -> {:ok, Enum.reverse(ratings)}
-      error -> error
-    end
-  end
-
-  defp present_string(value) when is_binary(value) do
-    if String.trim(value) == "", do: nil, else: String.trim(value)
-  end
-
-  defp present_string(_), do: nil
 end

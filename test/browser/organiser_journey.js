@@ -64,23 +64,28 @@ async function createEvent() {
 }
 
 async function configureTee() {
-  await field("tee_set[name]").fill("White");
-  await click("#tee-set-save-button");
-  await field("tee_profile[tee_set_id]").selectOption({ label: "White" });
+  await field("tee_profile[marker]").fill("White");
   await field("tee_profile[rating_label]").fill("Pilot White");
   await field("tee_profile[course_rating]").fill("72.0");
   await field("tee_profile[slope_rating]").fill("113");
-  await field("tee_profile[total_par]").fill("72");
   for (const hole of holes) {
-    const row = staff
-      .locator("#tee-profile-hole-ratings > div")
-      .filter({ hasText: new RegExp("Physical hole " + hole + "\\b") });
-    await row.locator('[name$="[par]"]').fill("4");
-    await row.locator('[name$="[stroke_index]"]').fill(String(hole));
+    const row = staff.locator("#card-hole-" + hole);
+    await row.locator('[name$="[par]"]').selectOption("4");
+    await row.locator('[name$="[stroke_index]"]').selectOption(String(hole));
     await row.locator('[name$="[distance_m]"]').fill("350");
   }
+  await expect(staff.locator("#total-par")).toHaveText("Total par 72");
   await click("#tee-profile-save-button");
-  await expect(staff.locator("#tee-profile-list")).toContainText("Pilot White");
+  const profiles = staff.locator("#tee-profile-list");
+  await expect(profiles).toContainText("Pilot White");
+  await click("#copy-women");
+  await expect(field("tee_profile[rating_label]")).toHaveValue("Women’s");
+  await field("tee_profile[marker]").fill("Red");
+  await staff.locator('#card-hole-1 [name$="[par]"]').selectOption("5");
+  await expect(staff.locator("#total-par")).toHaveText("Total par 73");
+  await click("#tee-profile-save-button");
+  await expect(profiles).toContainText("Red · Women’s · Par 73");
+  await expect(profiles).toContainText("White · Pilot White · Par 72");
 }
 
 async function createRound() {
@@ -92,7 +97,7 @@ async function createRound() {
   }
   await click("#round-route-save-button");
   await expect(staff.locator("#round-route-list li")).toHaveCount(18);
-  await staff.locator("#tee-profile-options input").check();
+  await staff.locator("#tee-profile-options").getByLabel(/Pilot White/).check();
   await click("#round-snapshot-button");
   await expect(staff.locator("#snapshot-status-list")).toContainText("Pilot White");
   await staff.locator("#competition-handicap-allowance").fill("100");
