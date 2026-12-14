@@ -191,7 +191,7 @@ defmodule GolfScoringWeb.Admin.FinalizationLive do
               for={to_form(%{"reason" => ""}, as: :round)}
               id="reopen-round"
               phx-submit="reopen"
-              class="max-w-xl space-y-4 [&_.label]:text-sm"
+              class="max-w-xl space-y-4"
             >
               <h3 class="text-lg font-semibold">Reopen for review</h3>
               <p>Reopening withdraws official results. Scoring stays closed.</p>

@@ -178,7 +178,7 @@ defmodule GolfScoringWeb.Admin.SideCompetitionsLive do
           :if={@report}
           id="prizes"
           aria-labelledby="readiness"
-          class="min-w-0 space-y-6 [&_.label]:whitespace-normal [overflow-wrap:anywhere] [&_.label]:text-sm"
+          class="min-w-0 space-y-6 [overflow-wrap:anywhere]"
         >
           <div class="space-y-2 course-panel">
             <h2 id="readiness" class="text-2xl font-semibold" aria-live="polite">

@@ -62,7 +62,7 @@ defmodule GolfScoringWeb.Admin.Components do
             class="flex flex-wrap items-end gap-3"
           >
             <input type="hidden" name="event_id" value={@data.selected.id} />
-            <div class="min-w-0 grow [&_.label]:text-base-content [&_.fieldset]:mb-0">
+            <div class="min-w-0 grow [&_.form-field]:mb-0">
               <.input
                 type="select"
                 id="round-course"
@@ -173,7 +173,7 @@ defmodule GolfScoringWeb.Admin.Components do
           for={%{}}
           id="publish-event"
           phx-submit="publish_event"
-          class="flex flex-wrap items-end gap-3 [&_.label]:text-base-content [&_.fieldset]:mb-0"
+          class="flex flex-wrap items-end gap-3 [&_.form-field]:mb-0"
         >
           <input type="hidden" name="event_id" value={@event.id} />
           <div class="min-w-0 grow">

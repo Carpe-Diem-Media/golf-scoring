@@ -13,82 +13,26 @@
    The heroicons installation itself is managed by your mix.exs */
 @plugin "../vendor/heroicons";
 
-/* daisyUI Tailwind Plugin. */
-@plugin "daisyui/packages/bundle/daisyui" {
-  themes: false;
-}
-
-/* daisyUI theme plugin.
-  We ship with two themes, a light one inspired on Phoenix colors and a dark one inspired
-  on Elixir colors. Build your own at: https://daisyui.com/theme-generator/ */
-@plugin "daisyui/packages/bundle/daisyui-theme" {
-  name: "dark";
-  default: false;
-  prefersdark: true;
-  color-scheme: "dark";
-  --color-base-100: oklch(30.33% 0.016 252.42);
-  --color-base-200: oklch(25.26% 0.014 253.1);
-  --color-base-300: oklch(20.15% 0.012 254.09);
-  --color-base-content: oklch(97.807% 0.029 256.847);
-  --color-primary: oklch(58% 0.233 277.117);
-  --color-primary-content: oklch(96% 0.018 272.314);
-  --color-secondary: oklch(58% 0.233 277.117);
-  --color-secondary-content: oklch(96% 0.018 272.314);
-  --color-accent: oklch(60% 0.25 292.717);
-  --color-accent-content: oklch(96% 0.016 293.756);
-  --color-neutral: oklch(37% 0.044 257.287);
-  --color-neutral-content: oklch(98% 0.003 247.858);
-  --color-info: oklch(58% 0.158 241.966);
-  --color-info-content: oklch(97% 0.013 236.62);
-  --color-success: oklch(60% 0.118 184.704);
-  --color-success-content: oklch(98% 0.014 180.72);
-  --color-warning: oklch(66% 0.179 58.318);
-  --color-warning-content: oklch(98% 0.022 95.277);
-  --color-error: oklch(58% 0.253 17.585);
-  --color-error-content: oklch(96% 0.015 12.422);
-  --radius-selector: 0.25rem;
-  --radius-field: 0.25rem;
-  --radius-box: 0.5rem;
-  --size-selector: 0.21875rem;
-  --size-field: 0.21875rem;
-  --border: 1.5px;
-  --depth: 1;
-  --noise: 0;
-}
-
-@plugin "daisyui/packages/bundle/daisyui-theme" {
-  name: "light";
-  default: true;
-  prefersdark: false;
-  color-scheme: "light";
+@theme {
   --color-base-100: oklch(98% 0 0);
   --color-base-200: oklch(96% 0.001 286.375);
   --color-base-300: oklch(92% 0.004 286.32);
   --color-base-content: oklch(21% 0.006 285.885);
-  --color-primary: oklch(70% 0.213 47.604);
-  --color-primary-content: oklch(98% 0.016 73.684);
-  --color-secondary: oklch(55% 0.027 264.364);
-  --color-secondary-content: oklch(98% 0.002 247.839);
-  --color-accent: oklch(0% 0 0);
-  --color-accent-content: oklch(100% 0 0);
-  --color-neutral: oklch(44% 0.017 285.786);
-  --color-neutral-content: oklch(98% 0 0);
-  --color-info: oklch(62% 0.214 259.815);
-  --color-info-content: oklch(97% 0.014 254.604);
-  --color-success: oklch(70% 0.14 182.503);
-  --color-success-content: oklch(98% 0.014 180.72);
-  --color-warning: oklch(66% 0.179 58.318);
-  --color-warning-content: oklch(98% 0.022 95.277);
-  --color-error: oklch(58% 0.253 17.585);
-  --color-error-content: oklch(96% 0.015 12.422);
-  --radius-selector: 0.25rem;
-  --radius-field: 0.25rem;
-  --radius-box: 0.5rem;
-  --size-selector: 0.21875rem;
-  --size-field: 0.21875rem;
-  --border: 1.5px;
-  --depth: 1;
-  --noise: 0;
+  --color-error: #991b1b;
+}
+
+body {
+  background: var(--color-base-100);
+  color: var(--color-base-content);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --color-base-100: oklch(30.33% 0.016 252.42);
+  --color-base-200: oklch(25.26% 0.014 253.1);
+  --color-base-300: oklch(20.15% 0.012 254.09);
+  --color-base-content: oklch(97.807% 0.029 256.847);
+  --color-error: #fecaca;
 }
 
 /* Add variants based on LiveView classes */
@@ -176,8 +120,9 @@ body {
   padding: clamp(0.875rem, 2vw, 1.5rem);
 }
 
-#staff-shell-main .fieldset { min-width: 0; margin: 0; padding: 0; }
-:is(#staff-shell-main, #access-result) .label { color: inherit; opacity: 1; font-size: 0.875rem; }
+.form-field { min-width: 0; }
+.field-label { display: flex; align-items: center; gap: 0.5rem; font-size: 0.875rem; }
+.course-control.field-error { border-color: var(--color-error); }
 .course-control {
   display: block;
   width: 100%;
@@ -207,6 +152,7 @@ body {
 
 .course-action { background: var(--color-pine); color: white; }
 .course-secondary { border: 1px solid var(--color-line); color: var(--color-fairway); }
+[data-theme="dark"] .course-action { border: 1px solid var(--color-fairway); }
 .course-action:hover { background: #185841; }
 .course-secondary:hover { background: var(--color-fairway-soft); }
 .course-action:focus-visible { outline-color: var(--color-fairway); }
@@ -220,25 +166,17 @@ body {
 }
 .course-action:disabled, .course-secondary:disabled { cursor: not-allowed; background: var(--color-base-100); color: var(--color-fairway); border: 1px dashed currentColor; }
 
-#staff-shell-main .fieldset label { display: block; }
+.form-field label { display: block; }
 #staff-shell-main textarea.course-control { min-height: 6rem; padding-block: 0.625rem; }
 #staff-shell-main :is(section, article, input, select, button, summary) { scroll-margin-top: 6rem; }
 #staff-shell-main .course-panel { min-width: 0; }
 #staff-shell-main .course-panel > :is(h2, h3) { letter-spacing: -0.02em; }
-#staff-shell-main form:not(.flex, .grid) > .fieldset + :is(.fieldset, button) { margin-top: 0.75rem; }
-#staff-shell-main .fieldset .label { display: flex; white-space: normal; margin-bottom: 0.25rem; }
+#staff-shell-main form:not(.flex, .grid) > .form-field + :is(.form-field, button) { margin-top: 0.75rem; }
 
 #player-shell-main :is(input, select, button, summary, a, #current-hole) {
   scroll-margin-block: 6rem calc(6rem + env(safe-area-inset-bottom));
 }
-#player-shell-main .fieldset { min-width: 0; margin: 0; padding: 0; }
-#player-shell-main .fieldset label { display: block; }
-#player-shell-main .fieldset .label {
-  color: inherit;
-  white-space: normal;
-  font-size: 0.875rem;
-  margin-bottom: 0.25rem;
-}
+#player-shell-main .form-field { min-width: 0; margin: 0; padding: 0; }
 #player-shell-main .course-action, #player-shell-main .course-control {
   min-height: 3rem;
   font-size: 1rem;
