@@ -25,10 +25,30 @@ async function fillSignIn(page) {
 }
 
 async function keyboardSignIn() {
-  const page = await browser.newPage();
+  const page = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    reducedMotion: "reduce",
+  });
   await fillSignIn(page);
   await page.locator('[name="staffuser[password]"]').press("Enter");
   await expect(page.locator(".phx-connected #create-event-button")).toBeVisible();
+  const menu = page.locator("#staff-shell-menu-toggle");
+  const close = page.locator("#staff-shell-menu-close");
+  await menu.press("Enter");
+  await expect(close).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.locator("#staff-nav-dashboard-mobile")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeFocused();
+  await menu.press("Enter");
+  await close.press("Enter");
+  await expect(menu).toBeFocused();
+  await expect(page.locator("#staff-mobile-nav")).toBeHidden();
+  await menu.press("Enter");
+  await page.locator("#staff-mobile-nav a").last().press("Tab");
+  await expect(page.locator("#staff-shell-main :focus")).toHaveCount(1);
+  await expect(page.locator("#staff-mobile-nav")).toBeHidden();
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
   await page.close();
 }
 
@@ -419,6 +439,13 @@ async function finalizeRound() {
     await expect(sides).toHaveCount(remaining - 1);
   }
   await confirmClick("#finalize-round", "Publish both leaderboards as official?");
+  await expect(staff.locator("#publication")).toHaveText("Official standings");
+  // Finalization also queues a PubSub refresh. Let the LiveView process it
+  // before navigation can interrupt a read on the shared sandbox connection.
+  const confirmation = staff.getByText("Both leaderboards are now official.", { exact: true });
+  await expect(confirmation).toBeVisible();
+  await click("#refresh-finalization");
+  await expect(confirmation).toHaveCount(0);
   await expect(staff.locator("#publication")).toHaveText("Official standings");
   await checkStandings("Official");
 }
