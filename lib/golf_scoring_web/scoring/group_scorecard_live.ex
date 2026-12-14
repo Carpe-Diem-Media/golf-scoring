@@ -109,6 +109,7 @@ defmodule GolfScoringWeb.Scoring.GroupScorecardLive do
         page_title="Group scorecard"
         player_name={@player_name}
         current_path={@current_path}
+        scorecard_path={if @lifecycle != :unavailable, do: @current_path}
       >
         <section
           id="group-scorecard"
@@ -122,7 +123,7 @@ defmodule GolfScoringWeb.Scoring.GroupScorecardLive do
           <section
             :if={@lifecycle == :unavailable}
             id="scorecard-unavailable"
-            class="rounded-2xl border border-base-300 bg-base-100 p-5 shadow-sm"
+            class="course-panel"
             role="status"
           >
             <h2 class="text-lg font-semibold">Scorecard unavailable</h2>
@@ -132,21 +133,13 @@ defmodule GolfScoringWeb.Scoring.GroupScorecardLive do
           <section
             :if={@lifecycle == :group_play_complete}
             id="group-play-complete"
-            class="rounded-2xl border border-success/30 bg-success/5 p-5 shadow-sm"
+            class="rounded-2xl border border-line bg-fairway-soft p-5"
             role="status"
           >
             <p class="text-sm font-medium text-base-content">Round complete</p>
             <h2 class="mt-1 text-xl font-semibold">Group play complete</h2>
             <p class="mt-2 text-sm text-base-content/75">All 18 holes have been recorded.</p>
-            <dl
-              id="event-round-context"
-              class="mt-4 grid grid-cols-[4.25rem_minmax(0,1fr)] gap-x-2 gap-y-1 text-xs leading-5 text-base-content/70"
-            >
-              <dt class="font-medium text-base-content">Event ID</dt>
-              <dd class="scorecard-id break-all"><code class="font-mono">{@event_id}</code></dd>
-              <dt class="font-medium text-base-content">Round ID</dt>
-              <dd class="scorecard-id break-all"><code class="font-mono">{@round_id}</code></dd>
-            </dl>
+            <.reference event_id={@event_id} round_id={@round_id} />
             <p id="course-context" class="mt-1 text-sm text-base-content/75">{@course_name}</p>
             <p id="group-identity" class="mt-1 text-sm text-base-content/75">
               Group {@group_label}
@@ -166,7 +159,7 @@ defmodule GolfScoringWeb.Scoring.GroupScorecardLive do
             </p>
             <p
               id="scorecard-feedback"
-              class="mt-2 text-sm font-medium text-error"
+              class="mt-2 text-sm font-medium text-red-800 dark:text-red-200"
               role="status"
               hidden
             >
@@ -174,58 +167,43 @@ defmodule GolfScoringWeb.Scoring.GroupScorecardLive do
           </section>
 
           <div :if={@lifecycle == :scoring_active} class="space-y-5">
-            <header class="rounded-2xl border border-base-300 bg-base-100 p-4 shadow-sm">
-              <div class="flex items-start justify-between gap-3">
-                <div>
-                  <dl
-                    id="event-round-context"
-                    class="grid grid-cols-[4.25rem_minmax(0,1fr)] gap-x-2 gap-y-1 text-xs leading-5 text-base-content/70"
-                  >
-                    <dt class="font-medium text-base-content">Event ID</dt>
-                    <dd class="scorecard-id break-all"><code class="font-mono">{@event_id}</code></dd>
-                    <dt class="font-medium text-base-content">Round ID</dt>
-                    <dd class="scorecard-id break-all"><code class="font-mono">{@round_id}</code></dd>
-                  </dl>
-                  <p id="course-context" class="mt-1 truncate text-sm font-medium">
-                    {@course_name}
-                  </p>
-                  <p id="group-identity" class="mt-1 text-xs text-base-content/70">
-                    Group {@group_label}
-                  </p>
-                  <h2 id="current-hole" class="mt-2 text-2xl font-semibold tracking-tight">
-                    Hole {@current_hole.display_hole_number}
-                  </h2>
-                  <p id="starting-hole" class="mt-1 text-sm text-base-content/75">
-                    Starting hole {@starting_hole_label}
-                  </p>
-                </div>
-                <span class="rounded-full bg-base-200 px-3 py-1 text-sm font-semibold">
-                  {@completed_holes} of 18
-                </span>
+            <header class="space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h2 id="current-hole" tabindex="-1" class="text-4xl font-bold tracking-tight">
+                  Hole {@current_hole.display_hole_number}
+                </h2>
+                <p
+                  id="scoring-sync-status"
+                  class="text-sm font-bold text-fairway"
+                  role="status"
+                  aria-live="polite"
+                >
+                  <span id="scoring-sync-label">Checking sync</span>
+                  <span id="scoring-pending-count" class="ml-1" hidden>0 pending</span>
+                </p>
               </div>
-
-              <div class="mt-4 space-y-2">
-                <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm">
-                  <span class="font-medium">{@entry_count} golfers</span>
-                  <span id="completed-holes-label" class="text-base-content/70">
-                    {@completed_holes} of 18 holes complete
-                  </span>
-                  <span id="holes-remaining" class="text-base-content/70">
-                    {@remaining_holes} remaining
-                  </span>
-                </div>
-                <progress
-                  id="holes-complete-progress"
-                  class="block h-2 w-full accent-primary"
-                  value={@completed_holes}
-                  max="18"
-                  aria-label="Holes complete"
-                />
+              <p id="course-context" class="font-semibold">{@course_name}</p>
+              <div class="flex flex-wrap justify-between gap-2 text-sm">
+                <span id="group-identity">Group {@group_label} · {@entry_count} golfers</span>
+                <span id="starting-hole">Starting hole {@starting_hole_label}</span>
               </div>
-
-              <p class="mt-3 text-xs text-base-content/70">
-                Physical route: <span id="physical-route">{@route_display}</span>
-              </p>
+              <progress
+                id="holes-complete-progress"
+                class="block h-2 w-full accent-fairway"
+                value={@completed_holes}
+                max="18"
+                aria-label="Holes complete"
+              />
+              <div class="flex flex-wrap justify-between gap-2 text-sm font-medium">
+                <span id="completed-holes-label">{@completed_holes} of 18 holes complete</span>
+                <span id="holes-remaining">{@remaining_holes} remaining</span>
+              </div>
+              <details class="border-y border-line text-sm">
+                <summary class="min-h-11 cursor-pointer py-3 font-semibold text-fairway">
+                  Playing order
+                </summary>
+                <p id="physical-route" class="pb-3 leading-6">{@route_display}</p>
+              </details>
             </header>
 
             <.form
@@ -259,16 +237,16 @@ defmodule GolfScoringWeb.Scoring.GroupScorecardLive do
                 :for={entry <- @entries}
                 id={"scorecard-player-#{entry.index}"}
                 data-scorecard-entry-id={entry.id}
-                class="rounded-2xl border border-base-300 bg-base-100 p-4 shadow-sm"
+                class="course-panel"
               >
                 <div class="flex items-start justify-between gap-3">
                   <div class="min-w-0">
-                    <h3 class="truncate text-lg font-semibold">{entry.name}</h3>
+                    <h3 class="text-lg font-semibold">{entry.name}</h3>
                     <p class="mt-1 text-xs text-base-content/70">
                       {entry.tee_set_name} tee, {entry.rating_label} rating
                     </p>
                   </div>
-                  <div class="shrink-0 rounded-xl bg-base-200 px-3 py-2 text-center">
+                  <div class="shrink-0 rounded-lg bg-fairway-soft text-fairway px-3 py-2 text-center">
                     <p
                       id={"scorecard-par-#{entry.index}"}
                       class="text-sm font-semibold"
@@ -278,45 +256,30 @@ defmodule GolfScoringWeb.Scoring.GroupScorecardLive do
                   </div>
                 </div>
 
-                <dl class="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
-                  <div>
-                    <dt class="text-xs text-base-content/65">Stroke Index</dt>
-                    <dd
-                      id={"scorecard-stroke-index-#{entry.index}"}
-                      class="mt-0.5 font-medium"
-                    >
-                      {entry.current_fact.stroke_index}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt class="text-xs text-base-content/65">Distance</dt>
-                    <dd id={"scorecard-distance-#{entry.index}"} class="mt-0.5 font-medium">
-                      <%= if entry.current_fact.distance_m do %>
-                        {entry.current_fact.distance_m} m
-                      <% else %>
-                        Not recorded
-                      <% end %>
-                    </dd>
-                  </div>
-                  <div>
-                    <dt class="text-xs text-base-content/65">Handicap index</dt>
-                    <dd class="mt-0.5 font-medium">{entry.handicap_index_label}</dd>
-                  </div>
-                  <div>
-                    <dt class="text-xs text-base-content/65">Playing handicap</dt>
-                    <dd class="mt-0.5 font-medium">{entry.playing_handicap}</dd>
-                  </div>
-                  <div class="col-span-2">
-                    <dt class="text-xs text-base-content/65">Handicap strokes</dt>
-                    <dd
-                      id={"scorecard-handicap-strokes-#{entry.index}"}
-                      class="mt-0.5 font-medium"
-                    >
-                      {entry.handicap_strokes_label}
-                    </dd>
-                  </div>
-                </dl>
-
+                <div class="my-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                  <span>Stroke Index
+                  <strong id={"scorecard-stroke-index-#{entry.index}"}>{entry.current_fact.stroke_index}</strong></span>
+                  <span id={"scorecard-distance-#{entry.index}"}>{if entry.current_fact.distance_m,
+                    do: "#{entry.current_fact.distance_m} m",
+                    else: "Not recorded"}</span>
+                  <span id={"scorecard-handicap-strokes-#{entry.index}"} class="font-semibold">{entry.handicap_strokes_label}</span>
+                </div>
+                <p class="mb-1 text-sm font-medium">Holed out in</p>
+                <div
+                  role="group"
+                  aria-label={"Holed out strokes for #{entry.name}"}
+                  class="grid grid-cols-5 gap-1.5"
+                >
+                  <button
+                    :for={score <- 2..6}
+                    type="button"
+                    data-gross={score}
+                    aria-label={"#{entry.name}, holed out in #{score}"}
+                    class="min-h-12 cursor-pointer rounded-lg bg-fairway-soft text-xl font-bold text-fairway hover:underline active:scale-95 disabled:opacity-50"
+                  >
+                    {score}
+                  </button>
+                </div>
                 <div class="mt-4 grid grid-cols-2 gap-3">
                   <.input
                     type="select"
@@ -326,7 +289,7 @@ defmodule GolfScoringWeb.Scoring.GroupScorecardLive do
                     prompt="Choose result"
                     value={entry.result_value["outcome"]}
                     options={entry.outcome_options}
-                    class="w-full rounded-lg border border-base-content/50 bg-base-100 px-3 py-2 text-base text-base-content shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-base-content"
+                    class="course-control disabled:opacity-60"
                   />
                   <.input
                     type="number"
@@ -338,7 +301,7 @@ defmodule GolfScoringWeb.Scoring.GroupScorecardLive do
                     step="1"
                     inputmode="numeric"
                     placeholder="Strokes"
-                    class="w-full rounded-lg border border-base-content/50 bg-base-100 px-3 py-2 text-base text-base-content shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-base-content disabled:cursor-not-allowed disabled:opacity-60"
+                    class="course-control disabled:opacity-60"
                     disabled={entry.result_value["outcome"] == "picked_up"}
                   />
                   <div :if={entry.result_value["outcome"] == "picked_up"} class="col-span-2">
@@ -352,7 +315,7 @@ defmodule GolfScoringWeb.Scoring.GroupScorecardLive do
                       step="1"
                       inputmode="numeric"
                       placeholder="Strokes before picking up"
-                      class="w-full rounded-lg border border-base-content/50 bg-base-100 px-3 py-2 text-base text-base-content shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-base-content"
+                      class="course-control disabled:opacity-60"
                     />
                   </div>
                   <div :if={entry.result_value["outcome"] != "picked_up"} class="col-span-2">
@@ -366,23 +329,30 @@ defmodule GolfScoringWeb.Scoring.GroupScorecardLive do
                       step="1"
                       inputmode="numeric"
                       placeholder="Enter strokes to check pickup"
-                      class="w-full rounded-lg border border-base-content/50 bg-base-100 px-3 py-2 text-base text-base-content shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-base-content"
+                      class="course-control disabled:opacity-60"
                     />
                   </div>
                 </div>
 
-                <p :if={entry.pickup_eligible?} class="mt-1 text-sm font-medium text-success">
+                <details class="text-sm">
+                  <summary class="cursor-pointer py-3 min-h-11 font-medium">Handicap details</summary>
+                  <p>
+                    Handicap index {entry.handicap_index_label} · Playing handicap {entry.playing_handicap}
+                  </p>
+                </details>
+                <p :if={entry.pickup_eligible?} class="mt-1 text-sm font-medium text-fairway">
                   Pickup is available. This result scores no points.
                 </p>
                 <p
                   :if={entry.result_value["outcome"] == "picked_up" and !entry.pickup_eligible?}
-                  class="mt-1 text-sm text-warning"
+                  class="mt-1 text-sm text-amber-800 dark:text-amber-200"
                 >
                   Pickup is not eligible yet. Check the strokes taken.
                 </p>
 
                 <div
                   :if={entry.preview}
+                  data-scorecard-preview
                   class="mt-4 flex items-center justify-between rounded-xl bg-base-200/70 px-3 py-2 text-sm"
                 >
                   <span :if={entry.preview.handicap_adjusted}>
@@ -396,17 +366,8 @@ defmodule GolfScoringWeb.Scoring.GroupScorecardLive do
 
               <div class="mt-4 space-y-2">
                 <p
-                  id="scoring-sync-status"
-                  class="text-center text-sm font-medium text-base-content/75"
-                  role="status"
-                  aria-live="polite"
-                >
-                  <span id="scoring-sync-label">Checking sync</span>
-                  <span id="scoring-pending-count" class="ml-1" hidden>0 pending</span>
-                </p>
-                <p
                   id="scorecard-feedback"
-                  class="text-center text-sm font-medium text-error"
+                  class="text-center text-sm font-medium text-red-800 dark:text-red-200"
                   role="status"
                   hidden={is_nil(@feedback)}
                 >
@@ -415,16 +376,34 @@ defmodule GolfScoringWeb.Scoring.GroupScorecardLive do
                 <button
                   type="submit"
                   id="submit-group-hole"
-                  class="inline-flex min-h-12 w-full items-center justify-center whitespace-nowrap rounded-xl bg-primary px-4 text-base font-semibold text-base-content shadow-sm transition hover:brightness-95 active:scale-[0.99] active:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-base-content motion-reduce:transform-none"
+                  class="course-action w-full"
                 >
                   Save hole for group
                 </button>
               </div>
             </.form>
+            <.reference event_id={@event_id} round_id={@round_id} />
           </div>
         </section>
       </AppShell.player>
     </Layouts.app>
+    """
+  end
+
+  defp reference(assigns) do
+    ~H"""
+    <details class="text-sm">
+      <summary class="min-h-11 cursor-pointer py-3 font-medium">Event and round reference</summary>
+      <dl
+        id="event-round-context"
+        class="mt-4 grid grid-cols-[4.25rem_minmax(0,1fr)] gap-x-2 gap-y-1 text-xs leading-5 text-base-content/70"
+      >
+        <dt class="font-medium text-base-content">Event ID</dt>
+        <dd class="scorecard-id break-all"><code class="font-mono">{@event_id}</code></dd>
+        <dt class="font-medium text-base-content">Round ID</dt>
+        <dd class="scorecard-id break-all"><code class="font-mono">{@round_id}</code></dd>
+      </dl>
+    </details>
     """
   end
 

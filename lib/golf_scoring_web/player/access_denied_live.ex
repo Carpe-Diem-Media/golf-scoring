@@ -13,7 +13,8 @@ defmodule GolfScoringWeb.Player.AccessDeniedLive do
     ~H"""
     <Layouts.app flash={@flash}>
       <AppShell.player_guest flash={@flash} page_title={@page_title}>
-        <section id="player-access-denied" class="max-w-prose space-y-6">
+        <section id="player-access-denied" class="course-panel max-w-prose space-y-4">
+          <.icon name="hero-lock-closed" class="size-8 text-fairway" />
           <p class="text-base leading-relaxed text-base-content/80">
             This player link is invalid, expired, or has been revoked. Ask event staff for a new access link.
           </p>

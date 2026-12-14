@@ -91,7 +91,10 @@ defmodule GolfScoringWeb.Scoring.VerificationLive do
         <section :if={@context} id="verification-results" class="space-y-5">
           <div>
             <h2 class="text-xl font-semibold">Review recorded scores</h2>
-            <p id="verification-summary" class="mt-2 text-sm text-base-content/75">
+            <p
+              id="verification-summary"
+              class="mt-3 rounded-lg bg-fairway-soft p-3 font-semibold text-fairway"
+            >
               {Enum.count(@context.results, & &1.actionable?)} captured results need your verification.
             </p>
           </div>
@@ -107,17 +110,19 @@ defmodule GolfScoringWeb.Scoring.VerificationLive do
           <p :if={@context.results == []} class="text-sm text-base-content/75">
             No scores have been recorded for this group.
           </p>
-          <ul class="divide-y divide-base-300 border-y border-base-300">
+          <ul class="divide-y divide-line border-y border-line">
             <li
               :for={result <- @context.results}
               id={"result-#{result.hole_result_id}"}
-              class="space-y-2 py-4"
+              class="space-y-2 py-5"
             >
               <div class="flex flex-wrap items-baseline justify-between gap-2">
-                <h3 class="font-semibold">{result.player_name}</h3>
-                <p class="text-sm">Hole {result.display_hole_number}</p>
+                <h3 class="text-lg font-semibold">{result.player_name}</h3>
+                <p class="rounded-md bg-fairway-soft px-2 py-1 font-semibold text-fairway">
+                  Hole {result.display_hole_number}
+                </p>
               </div>
-              <p class="text-sm">{result_label(result)}, revision {result.revision}</p>
+              <p class="text-base font-medium">{result_label(result)}, revision {result.revision}</p>
               <p class="text-sm">{status_label(result.verification_status)}</p>
               <p :if={result.historical_verification_status} class="text-sm text-base-content/75">
                 Earlier verification evidence is historical.
@@ -130,7 +135,8 @@ defmodule GolfScoringWeb.Scoring.VerificationLive do
                 phx-click="verify"
                 phx-value-id={result.hole_result_id}
                 aria-label={"Verify #{result.player_name}, hole #{result.display_hole_number}, revision #{result.revision}"}
-                class="min-h-11 rounded-lg border border-base-content px-4 py-2 text-sm font-semibold hover:bg-base-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-base-content"
+                class="course-action w-full"
+                phx-disable-with="Verifying…"
               >
                 Verify score
               </button>

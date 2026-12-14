@@ -299,6 +299,23 @@ async function playGroup(start, offset) {
   await page.locator("#player-scorecard-link").click();
   const sync = page.locator("#scoring-sync-label");
   await expect(sync).toHaveText("Saved");
+  if (offset === 0) {
+    const original = page.viewportSize();
+    for (const width of [390, 1366]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.locator("#submit-group-hole").scrollIntoViewIfNeeded();
+      await expect(page.locator("#current-hole")).not.toBeInViewport();
+      await page.locator("#player-nav-scoring").click();
+      await expect.poll(() => page.evaluate(() => {
+        const header = document.querySelector("#player-shell-header").getBoundingClientRect();
+        return ["#current-hole", "#scoring-sync-status"].every(selector => {
+          const rect = document.querySelector(selector).getBoundingClientRect();
+          return rect.top >= header.bottom && rect.bottom <= window.innerHeight;
+        });
+      })).toBe(true);
+    }
+    await page.setViewportSize(original);
+  }
   for (const step of holes) {
     const hole = ((start + step - 2) % 18) + 1;
     await expect(page.locator("#current-hole")).toHaveText("Hole " + hole);
@@ -309,8 +326,15 @@ async function playGroup(start, offset) {
     }
     for (let i = offset; i < offset + 4; i++) {
       const row = page.locator("[data-scorecard-entry-id]").filter({ hasText: players[i] + " Pilot" });
-      await row.getByLabel("Outcome").selectOption("holed_out");
-      await row.getByLabel("Gross strokes").fill(String(strokes(i, hole)));
+      const score = strokes(i, hole);
+      if (step <= 2) {
+        await row.locator(`[data-gross="${score}"]`).click();
+        await expect(row.getByLabel("Outcome")).toHaveValue("holed_out");
+        await expect(row.getByLabel("Gross strokes")).toHaveValue(String(score));
+      } else {
+        await row.getByLabel("Outcome").selectOption("holed_out");
+        await row.getByLabel("Gross strokes").fill(String(score));
+      }
     }
     await page.locator("#submit-group-hole").click();
     if (offline) {

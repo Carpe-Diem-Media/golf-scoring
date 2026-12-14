@@ -69,10 +69,17 @@ defmodule GolfScoringWeb.Player.HomeLiveTest do
     {:ok, home, html} = live(conn, ~p"/player")
 
     assert has_element?(home, "#player-scorecard-link[href='#{scorecard_path}']")
+    assert has_element?(home, "#player-nav-scoring[href='#{scorecard_path}']")
     refute html =~ "Hole-by-hole entry is not available yet"
 
     {:ok, scorecard, scorecard_html} = live(conn, scorecard_path)
     assert has_element?(scorecard, "#group-scorecard")
+
+    assert has_element?(
+             scorecard,
+             "#player-nav-scoring[aria-current=page][href='#player-shell-main']"
+           )
+
     assert scorecard_html =~ "Save hole for group"
   end
 
@@ -85,6 +92,7 @@ defmodule GolfScoringWeb.Player.HomeLiveTest do
 
     {:ok, home, _html} = live(conn, ~p"/player")
     refute has_element?(home, "#player-scorecard-link")
+    refute has_element?(home, "#player-nav-scoring[href]")
 
     {:ok, scorecard, html} = live(conn, scorecard_path)
     assert has_element?(scorecard, "#scorecard-unavailable")

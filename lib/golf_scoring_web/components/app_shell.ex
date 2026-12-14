@@ -209,7 +209,7 @@ defmodule GolfScoringWeb.AppShell do
         </div>
       </header>
 
-      <main id="player-guest-main" class="mx-auto w-full max-w-lg flex-1 px-4 py-8">
+      <main id="player-guest-main" class="mx-auto w-full max-w-lg flex-1 px-4 py-5">
         {render_slot(@inner_block)}
       </main>
     </div>
@@ -222,12 +222,13 @@ defmodule GolfScoringWeb.AppShell do
   attr :flash, :map, required: true
   attr :page_title, :string, required: true
   attr :player_name, :string, default: nil
+  attr :scorecard_path, :string, default: nil
   attr :current_path, :string, required: true
 
   slot :inner_block, required: true
 
   def player(assigns) do
-    nav = player_nav(assigns.current_path)
+    nav = player_nav(assigns.current_path, assigns.scorecard_path)
 
     assigns = assign(assigns, :nav, nav)
 
@@ -255,7 +256,7 @@ defmodule GolfScoringWeb.AppShell do
         </div>
       </header>
 
-      <main id="player-shell-main" class="mx-auto w-full max-w-lg flex-1 px-4 py-8">
+      <main id="player-shell-main" class="scroll-mt-24 mx-auto w-full max-w-lg flex-1 px-4 py-5">
         {render_slot(@inner_block)}
       </main>
 
@@ -322,7 +323,8 @@ defmodule GolfScoringWeb.AppShell do
       </span>
     <% else %>
       <.link
-        navigate={@item.href}
+        navigate={if !@item[:anchor], do: @item.href}
+        href={@item[:anchor]}
         id={@item.id}
         aria-current={if @item.current, do: "page", else: false}
         class={[
@@ -511,7 +513,7 @@ defmodule GolfScoringWeb.AppShell do
     ]
   end
 
-  defp player_nav(current_path) do
+  defp player_nav(current_path, scorecard_path) do
     [
       %{
         id: "player-nav-home",
@@ -524,10 +526,11 @@ defmodule GolfScoringWeb.AppShell do
       %{
         id: "player-nav-scoring",
         label: "Scoring",
-        href: ~p"/player",
+        href: scorecard_path,
+        anchor: if(current_path == scorecard_path, do: "#player-shell-main"),
         icon: "hero-pencil-square",
-        current: false,
-        disabled: true
+        current: current_path == scorecard_path,
+        disabled: is_nil(scorecard_path)
       },
       %{
         id: "player-nav-leaderboard",

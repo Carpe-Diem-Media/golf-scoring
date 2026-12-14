@@ -6,6 +6,17 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const ScoringQueue = {
   mounted() {
+    this.quickScore = (event) => {
+      const button = event.target.closest("button[data-gross]");
+      if (!button || button.disabled) return;
+      const row = button.closest("[data-scorecard-entry-id]");
+      const outcome = row.querySelector('select[name$="[outcome]"]');
+      const gross = row.querySelector('input[name$="[gross_strokes]"]');
+      outcome.value = "holed_out";
+      gross.disabled = false;
+      gross.value = button.dataset.gross;
+      gross.dispatchEvent(new Event("input", { bubbles: true }));
+    };
     this.form = null;
     this.submitListener = (event) => this.submitHole(event);
     this.offlineChangeListener = (event) => {
@@ -65,6 +76,7 @@ export const ScoringQueue = {
     this.destroyedQueue = true;
     if (this.form && this.submitListener) {
       this.form.removeEventListener("submit", this.submitListener);
+      this.form.removeEventListener("click", this.quickScore);
     }
     if (this.form && this.offlineChangeListener) {
       this.form.removeEventListener("input", this.offlineChangeListener);
@@ -83,10 +95,12 @@ export const ScoringQueue = {
     if (nextForm !== this.form) {
       if (this.form && this.submitListener) {
         this.form.removeEventListener("submit", this.submitListener);
+        this.form.removeEventListener("click", this.quickScore);
       }
       this.form = nextForm;
       if (this.form && this.submitListener) {
         this.form.addEventListener("submit", this.submitListener);
+        this.form.addEventListener("click", this.quickScore);
       }
       if (this.form && this.offlineChangeListener) {
         this.form.addEventListener("input", this.offlineChangeListener);
@@ -319,6 +333,7 @@ export const ScoringQueue = {
       this.pendingCount += 1;
       this.setFeedback("");
       this.renderCurrentHole();
+      this.projectionRoot.querySelector("#current-hole")?.focus();
       this.renderStatus();
       this.setControlsDisabled(false);
 
