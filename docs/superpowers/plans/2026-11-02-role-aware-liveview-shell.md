@@ -36,7 +36,7 @@
 2. `Layouts.app` + `AppShell`.
 3. Player LiveMount, router, AccessController redirect, AccessDeniedLive, HomeLive.
 4. Integrate four admin LiveViews + dashboard event links.
-5. Hallmark sloplint + audit, precommit, draft PR.
+5. Review the shell with the global `$taste` skill, run project checks and open a draft PR.
 
 ## Role-aware navigation
 
