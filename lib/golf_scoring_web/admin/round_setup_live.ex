@@ -8,6 +8,7 @@ defmodule GolfScoringWeb.Admin.RoundSetupLive do
   alias GolfScoring.Accounts.Checks.ActiveEventRole
   alias GolfScoring.Accounts.StaffUser
   alias GolfScoring.Competition
+  alias GolfScoring.Competition.EntryNames
   alias GolfScoring.Competition.MysteryHoleRule
   alias GolfScoring.Competition.Round
   alias GolfScoring.Competition.RoundCompetition
@@ -526,7 +527,7 @@ defmodule GolfScoringWeb.Admin.RoundSetupLive do
                 id={"starting-entry-#{entry.id}"}
                 class="rounded-xl border border-line p-4 space-y-3"
               >
-                <h3 class="font-medium">{entry.display_name}</h3>
+                <h3 class="font-medium">{entry.name}</h3>
 
                 <.form
                   id={"entry-tee-form-#{entry.id}"}
@@ -1127,7 +1128,9 @@ defmodule GolfScoringWeb.Admin.RoundSetupLive do
     handicap_allowance_percent = competition_allowance(round_competition)
     {standard_track, mystery_track} = load_scoring_tracks(round_competition)
     mystery_rule_selections = mystery_rule_selections(mystery_track)
-    starting_entries = list_starting_entries(round.id, round_competition)
+
+    starting_entries =
+      round.id |> list_starting_entries(round_competition) |> EntryNames.distinguish()
 
     course_hole_options =
       Enum.map(course_holes, fn hole ->
@@ -1273,7 +1276,7 @@ defmodule GolfScoringWeb.Admin.RoundSetupLive do
 
     %{
       id: Ecto.UUID.cast!(id),
-      display_name: "#{first_name} #{surname}",
+      name: "#{first_name} #{surname}",
       round_tee_profile_snapshot_id: tee_uuid,
       player_has_handicap_index?: player_has_hi?,
       source_handicap_index: parse_optional_decimal(source_hi),

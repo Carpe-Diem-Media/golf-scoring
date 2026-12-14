@@ -34,6 +34,29 @@ defmodule GolfScoringWeb.Admin.RoundConfigurationLiveTest do
     :ok
   end
 
+  test "same-name starters have distinct staff labels before tee assignment", %{conn: conn} do
+    setup = seed_configuration_context!()
+
+    entries =
+      for _ <- 1..2 do
+        player = create_player!(%{surname: "Links", latest_handicap_index: nil})
+
+        {:ok, entry} =
+          Competition.add_round_entry(setup.event.id, setup.round.id, player.id,
+            actor: setup.admin
+          )
+
+        entry
+      end
+
+    {:ok, view, _} = live(authenticate(conn, setup.admin.email), setup_path(setup))
+
+    for entry <- entries do
+      label = Competition.EntryNames.label("Pat Links", entry.id)
+      assert has_element?(view, "#starting-entry-#{entry.id} h3", label)
+    end
+  end
+
   describe "A — authorization" do
     test "event admin can open round configuration", %{conn: conn} do
       setup = seed_configuration_context!()
