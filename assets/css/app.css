@@ -168,3 +168,53 @@ body {
     animation-iteration-count: 1 !important;
   }
 }
+
+.course-panel {
+  background: var(--color-base-100);
+  border: 1px solid var(--color-line);
+  border-radius: 1rem;
+  padding: clamp(0.875rem, 2vw, 1.5rem);
+}
+
+#course-setup .fieldset { min-width: 0; margin: 0; padding: 0; }
+#course-setup .label { color: inherit; opacity: 1; font-size: 0.875rem; }
+.course-control {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding-inline: 0.5rem;
+  background: var(--color-base-100);
+  color: inherit;
+  font-size: 1rem;
+  border: 1px solid color-mix(in srgb, currentColor 50%, transparent);
+  border-radius: 0.5rem;
+}
+
+.course-control[aria-invalid=true] {
+  border: 2px solid #cf4141;
+  text-decoration: underline;
+}
+
+.course-action, .course-secondary {
+  min-height: 2.75rem;
+  padding: 0.625rem 1rem;
+  border-radius: 0.625rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.course-action { background: var(--color-pine); color: white; }
+.course-secondary { border: 1px solid var(--color-line); color: var(--color-fairway); }
+.course-action:hover { background: #185841; }
+.course-secondary:hover { background: var(--color-fairway-soft); }
+.course-action:focus-visible { outline-color: var(--color-fairway); }
+.hole-row {
+  display: grid;
+  grid-template-columns: 2rem 1fr 1fr 1.2fr;
+  align-items: center;
+  gap: 0.5rem;
+  padding-block: 0.375rem;
+  border-bottom: 1px solid var(--color-line);
+}
