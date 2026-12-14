@@ -440,6 +440,13 @@ async function finalizeRound() {
   }
   await confirmClick("#finalize-round", "Publish both leaderboards as official?");
   await expect(staff.locator("#publication")).toHaveText("Official standings");
+  // Finalization also queues a PubSub refresh. Let the LiveView process it
+  // before navigation can interrupt a read on the shared sandbox connection.
+  const confirmation = staff.getByText("Both leaderboards are now official.", { exact: true });
+  await expect(confirmation).toBeVisible();
+  await click("#refresh-finalization");
+  await expect(confirmation).toHaveCount(0);
+  await expect(staff.locator("#publication")).toHaveText("Official standings");
   await checkStandings("Official");
 }
 
