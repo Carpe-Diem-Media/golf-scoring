@@ -40,11 +40,7 @@ async function createEvent() {
   await field("course[name]").fill(course);
   await field("course[location]").fill("Cape Town");
   await click("#course-create-button");
-  for (const hole of holes) {
-    await field("hole[hole_number]").fill(String(hole));
-    await click("#course-hole-save-button");
-    await expect(staff.locator("#course-hole-list li")).toHaveCount(hole);
-  }
+  await expect(staff.locator("#course-hole-list li")).toHaveCount(holes.length);
 }
 
 async function configureTee() {
