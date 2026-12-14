@@ -64,32 +64,28 @@ defmodule GolfScoringWeb.CoreComponents do
       id={@id}
       phx-click={JS.push("lv:clear-flash", value: %{key: @kind}) |> hide("##{@id}")}
       role="alert"
-      class="toast toast-top toast-end z-50"
+      class="fixed inset-x-3 top-3 z-50 sm:left-auto sm:right-5 sm:top-5 sm:w-96"
       {@rest}
     >
       <div class={[
-        "alert w-80 sm:w-96 max-w-80 sm:max-w-96 text-wrap",
-        @kind == :info && "alert-info",
-        @kind == :error &&
-          "alert-error !bg-error-content !text-base-content !bg-none !opacity-100 !shadow-none"
+        "flex items-center gap-3 rounded-xl border px-4 py-3 shadow-lg",
+        @kind == :info && "border-emerald-700 bg-pine text-white",
+        @kind == :error && "border-red-300 bg-red-50 text-red-950"
       ]}>
-        <.icon :if={@kind == :info} name="hero-information-circle" class="size-5 shrink-0" />
         <.icon
-          :if={@kind == :error}
-          name="hero-exclamation-circle"
-          class="size-5 shrink-0 !text-base-content"
+          name={if @kind == :info, do: "hero-information-circle", else: "hero-exclamation-circle"}
+          class="size-5 shrink-0"
         />
-        <div class={
-          @kind == :error && "min-w-0 bg-error-content text-base-content [&_p]:!text-base-content"
-        }>
-          <p :if={@title} class={["font-semibold", @kind == :error && "!text-base-content"]}>
-            {@title}
-          </p>
-          <p class={@kind == :error && "!text-base-content"}>{msg}</p>
+        <div class="min-w-0 flex-1 text-sm leading-5 wrap-anywhere">
+          <p :if={@title} class="font-semibold">{@title}</p>
+          <p>{msg}</p>
         </div>
-        <div class="flex-1" />
-        <button type="button" class="group self-start cursor-pointer" aria-label="close">
-          <.icon name="hero-x-mark" class="size-5 opacity-40 group-hover:opacity-70" />
+        <button
+          type="button"
+          class="-mr-2 grid size-11 shrink-0 cursor-pointer place-items-center rounded-lg hover:bg-white/15"
+          aria-label="Dismiss notification"
+        >
+          <.icon name="hero-x-mark" class="size-5" />
         </button>
       </div>
     </div>

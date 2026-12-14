@@ -25,10 +25,25 @@ async function fillSignIn(page) {
 }
 
 async function keyboardSignIn() {
-  const page = await browser.newPage();
+  const page = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    reducedMotion: "reduce",
+  });
   await fillSignIn(page);
   await page.locator('[name="staffuser[password]"]').press("Enter");
   await expect(page.locator(".phx-connected #create-event-button")).toBeVisible();
+  const menu = page.locator("#staff-shell-menu-toggle");
+  const close = page.locator("#staff-shell-menu-close");
+  await menu.press("Enter");
+  await expect(close).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.locator("#staff-nav-dashboard-mobile")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeFocused();
+  await menu.press("Enter");
+  await close.press("Enter");
+  await expect(menu).toBeFocused();
+  await expect(page.locator("#staff-mobile-nav")).toBeHidden();
   await page.close();
 }
 

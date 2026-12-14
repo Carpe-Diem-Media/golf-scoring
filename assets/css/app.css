@@ -136,8 +136,35 @@ body {
   cursor: wait;
 }
 
-body:has(#group-assignment) #flash-info .alert {
-  background: var(--color-base-100);
-  color: var(--color-base-content);
-  border-color: currentColor;
+@theme {
+  --color-pine: #103d32;
+  --color-clubhouse: #f5f7f3;
+  --color-line: #d9e2da;
+  --color-fairway: #12523f;
+  --color-fairway-soft: #dceee2;
+}
+
+[data-theme="dark"] {
+  --color-clubhouse: #141e1b;
+  --color-line: #354b42;
+  --color-fairway: #b9f5cf;
+  --color-fairway-soft: #234737;
+}
+
+:where(#staff-shell-main, #player-shell-main, #player-guest-main) {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+:where(a, button, input, select, textarea, summary):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 0s !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
 }

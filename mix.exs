@@ -66,6 +66,7 @@ defmodule GolfScoring.MixProject do
       {:ash, "~> 3.0"},
       {:picosat_elixir, "~> 0.2"},
       {:igniter, "~> 0.6", only: [:dev, :test]},
+      {:mishka_chelekom, "~> 0.0.10", only: :dev},
       {:phoenix, "~> 1.8.16"},
       {:phoenix_html, "~> 4.1"},
       {:phoenix_live_reload, "~> 1.2", only: :dev},

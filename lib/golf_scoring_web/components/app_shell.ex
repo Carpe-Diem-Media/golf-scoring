@@ -4,6 +4,8 @@ defmodule GolfScoringWeb.AppShell do
   """
   use GolfScoringWeb, :html
 
+  import GolfScoringWeb.Components.Badge, only: [badge: 1]
+
   alias GolfScoring.Accounts.StaffUser
 
   @doc """
@@ -41,33 +43,32 @@ defmodule GolfScoringWeb.AppShell do
     <div
       id="staff-application-shell"
       phx-hook=".StaffMobileNav"
-      class="min-h-dvh flex flex-col bg-base-100"
+      class="min-h-dvh flex flex-col bg-clubhouse"
     >
       <header
         id="staff-shell-header"
-        class="sticky top-0 z-40 border-b border-base-300 bg-base-100/95 backdrop-blur-sm"
+        class="sticky top-0 z-40 border-b border-line bg-pine text-white"
       >
-        <div class="mx-auto flex max-w-7xl items-center gap-3 px-4 py-3 sm:px-6 lg:px-8">
+        <div class="mx-auto flex max-w-7xl items-center gap-3 px-4 h-18 sm:px-6 lg:px-8">
           <button
             type="button"
             id="staff-shell-menu-toggle"
-            class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-base-content hover:bg-base-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-base-content lg:hidden"
+            class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-white hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white lg:hidden"
             aria-controls={@mobile_nav_id}
             aria-expanded="false"
-            aria-haspopup="true"
           >
-            <span class="sr-only">Open navigation menu</span>
+            <span class="sr-only">Navigation menu</span>
             <.icon name="hero-bars-3" class="size-6" />
           </button>
 
           <.link
             navigate={@dashboard_path}
-            class="flex min-h-11 flex-col items-start justify-center gap-1 rounded-lg px-2 sm:flex-row sm:items-center sm:gap-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-base-content"
+            class="flex min-h-11 items-center gap-2 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
           >
-            <span class="text-base font-semibold tracking-tight text-base-content">Golf Scoring</span>
+            <.brand />
             <span
               :if={@system_admin?}
-              class="inline-flex items-center rounded-md border border-base-300 px-2 py-0.5 text-xs font-medium text-base-content/80"
+              class="hidden border-l border-white/40 pl-3 text-sm text-white/85 sm:inline"
             >
               System admin
             </span>
@@ -78,7 +79,7 @@ defmodule GolfScoringWeb.AppShell do
               href={~p"/admin/sign-out"}
               method="delete"
               id="staff-sign-out"
-              class="inline-flex min-h-11 whitespace-nowrap items-center rounded-lg px-3 text-sm font-medium text-base-content hover:bg-base-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-base-content"
+              class="inline-flex min-h-11 whitespace-nowrap items-center rounded-lg px-3 text-sm font-medium text-white hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
             >
               Sign out
             </.link>
@@ -90,7 +91,7 @@ defmodule GolfScoringWeb.AppShell do
         <nav
           id="staff-shell-nav"
           aria-label="Staff primary"
-          class="hidden w-56 shrink-0 flex-col gap-1 lg:flex"
+          class="hidden w-56 shrink-0 flex-col gap-1 lg:sticky lg:top-24 lg:flex lg:max-h-[calc(100dvh-7rem)] lg:self-start lg:overflow-y-auto lg:p-1"
         >
           <.staff_nav_links items={@primary_nav} id_suffix="" />
           <div :if={@event_nav != []} class="mt-6 border-t border-base-300 pt-4">
@@ -103,7 +104,7 @@ defmodule GolfScoringWeb.AppShell do
           id={@mobile_nav_id}
           aria-label="Staff primary mobile"
           hidden
-          class="fixed inset-x-0 top-[3.25rem] z-30 max-h-[calc(100dvh-3.25rem)] flex-col gap-1 overflow-y-auto border-b border-base-300 bg-base-100 p-4 shadow-lg lg:hidden"
+          class="fixed inset-x-0 top-[4.5rem] z-30 max-h-[calc(100dvh-4.5rem)] flex-col gap-1 overflow-y-auto border-b border-base-300 bg-base-100 p-4 shadow-lg lg:hidden"
         >
           <div class="mb-3 flex items-center justify-between gap-2">
             <p class="text-sm font-medium text-base-content">Menu</p>
@@ -123,7 +124,7 @@ defmodule GolfScoringWeb.AppShell do
           </div>
         </nav>
 
-        <main id="staff-shell-main" class="min-w-0 flex-1 px-4 py-8 sm:px-6 lg:py-10 lg:px-0">
+        <main id="staff-shell-main" class="min-w-0 flex-1 px-4 py-8 sm:px-6 lg:py-1 lg:px-0">
           <.staff_page_header
             eyebrow={@eyebrow}
             page_title={@page_title}
@@ -146,12 +147,11 @@ defmodule GolfScoringWeb.AppShell do
           this.drawer = this.el.querySelector("#staff-mobile-nav")
 
           this.onToggle = () => this.setOpen(!this.isOpen())
-          this.onClose = () => this.setOpen(false)
+          this.onClose = () => { this.setOpen(false); this.toggleBtn.focus() }
           this.onKeydown = (event) => {
             if (event.key === "Escape" && this.isOpen()) {
               event.preventDefault()
-              this.setOpen(false)
-              this.toggleBtn?.focus()
+              this.onClose()
             }
           }
 
@@ -191,14 +191,14 @@ defmodule GolfScoringWeb.AppShell do
 
   def player_guest(assigns) do
     ~H"""
-    <div id="player-access-denied-shell" class="min-h-dvh flex flex-col bg-base-100">
+    <div id="player-access-denied-shell" class="min-h-dvh flex flex-col bg-clubhouse">
       <header
         id="player-guest-header"
-        class="border-b border-base-300 bg-base-100/95 backdrop-blur-sm"
+        class="border-b border-line bg-pine text-white"
       >
         <div class="mx-auto max-w-lg px-4 py-4">
-          <p class="text-sm text-base-content/70">Golf Scoring</p>
-          <h1 class="text-lg font-semibold tracking-tight text-base-content">{@page_title}</h1>
+          <.brand />
+          <h1 class="text-lg font-semibold tracking-tight">{@page_title}</h1>
         </div>
       </header>
 
@@ -225,20 +225,23 @@ defmodule GolfScoringWeb.AppShell do
     assigns = assign(assigns, :nav, nav)
 
     ~H"""
-    <div id="player-application-shell" class="min-h-dvh flex flex-col bg-base-100 pb-20">
+    <div
+      id="player-application-shell"
+      class="min-h-dvh flex flex-col bg-clubhouse pb-[calc(5rem+env(safe-area-inset-bottom))]"
+    >
       <header
         id="player-shell-header"
-        class="sticky top-0 z-40 border-b border-base-300 bg-base-100/95 backdrop-blur-sm"
+        class="sticky top-0 z-40 border-b border-line bg-pine text-white"
       >
         <div class="mx-auto flex max-w-lg items-center justify-between gap-3 px-4 py-3">
           <div class="min-w-0">
-            <p class="text-sm text-base-content/70">Golf Scoring</p>
+            <.brand />
             <h1 class="truncate text-lg font-semibold tracking-tight">{@page_title}</h1>
           </div>
           <p
             :if={@player_name}
             id="player-shell-identity"
-            class="truncate text-sm text-base-content/80"
+            class="max-w-[42%] truncate text-sm text-white/90"
           >
             {@player_name}
           </p>
@@ -252,7 +255,7 @@ defmodule GolfScoringWeb.AppShell do
       <nav
         id="player-shell-nav"
         aria-label="Player"
-        class="fixed inset-x-0 bottom-0 z-40 border-t border-base-300 bg-base-100/95 backdrop-blur-sm"
+        class="fixed inset-x-0 bottom-0 z-40 pb-[env(safe-area-inset-bottom)] border-t border-base-300 bg-base-100/95 backdrop-blur-sm"
       >
         <ul class="mx-auto grid max-w-lg grid-cols-3 gap-1 px-2 py-2">
           <li :for={item <- @nav} class="min-w-0">
@@ -261,6 +264,14 @@ defmodule GolfScoringWeb.AppShell do
         </ul>
       </nav>
     </div>
+    """
+  end
+
+  defp brand(assigns) do
+    ~H"""
+    <span class="inline-flex items-center gap-2 whitespace-nowrap text-lg font-semibold tracking-tight">
+      <.icon name="hero-flag-solid" class="size-5 text-lime-300" /> Golf Scoring
+    </span>
     """
   end
 
@@ -276,8 +287,8 @@ defmodule GolfScoringWeb.AppShell do
           id={"#{item.id}#{@id_suffix}"}
           aria-current={if item.current, do: "page", else: false}
           class={[
-            "flex min-h-11 items-center rounded-lg px-3 text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-base-content",
-            item.current && "bg-base-200 text-base-content",
+            "flex min-h-11 items-center rounded-lg px-3 text-sm font-medium motion-safe:transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-base-content",
+            item.current && "bg-fairway-soft text-fairway font-semibold",
             !item.current && "text-base-content/80 hover:bg-base-200/60 hover:text-base-content",
             item.disabled && "pointer-events-none opacity-50"
           ]}
@@ -297,7 +308,7 @@ defmodule GolfScoringWeb.AppShell do
       <span
         id={@item.id}
         aria-disabled="true"
-        class="flex min-h-11 flex-col items-center justify-center rounded-xl px-2 py-1 text-center text-xs font-medium text-base-content/40 aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+        class="flex min-h-11 flex-col items-center justify-center rounded-xl px-2 py-1 text-center text-xs font-medium text-base-content/65 aria-disabled:cursor-not-allowed"
       >
         <.icon name={@item.icon} class="mb-0.5 size-5" />
         <span>{@item.label}</span>
@@ -308,8 +319,8 @@ defmodule GolfScoringWeb.AppShell do
         id={@item.id}
         aria-current={if @item.current, do: "page", else: false}
         class={[
-          "flex min-h-11 flex-col items-center justify-center rounded-xl px-2 py-1 text-center text-xs font-medium active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-base-content",
-          @item.current && "bg-base-200 text-base-content",
+          "flex min-h-11 flex-col items-center justify-center rounded-xl px-2 py-1 text-center text-xs font-medium motion-safe:active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-base-content",
+          @item.current && "bg-fairway-soft text-fairway font-semibold",
           !@item.current && "text-base-content/80"
         ]}
       >
@@ -329,7 +340,7 @@ defmodule GolfScoringWeb.AppShell do
 
   defp staff_page_header(assigns) do
     ~H"""
-    <header id="staff-page-header" class="mb-10 space-y-3">
+    <header id="staff-page-header" class="mb-7 space-y-3">
       <nav :if={@breadcrumbs != []} id="staff-breadcrumbs" aria-label="Breadcrumb">
         <ol class="flex flex-wrap items-center gap-2 text-sm text-base-content/70">
           <li :for={{crumb, idx} <- Enum.with_index(@breadcrumbs)}>
@@ -350,17 +361,14 @@ defmodule GolfScoringWeb.AppShell do
       <div class="flex flex-wrap items-start justify-between gap-4">
         <div class="space-y-1">
           <p :if={@eyebrow} class="text-sm text-base-content/70">{@eyebrow}</p>
-          <h1 id="staff-page-title" class="text-2xl font-semibold tracking-tight text-base-content">
+          <h1
+            id="staff-page-title"
+            class="text-3xl font-semibold tracking-tight text-base-content sm:text-4xl"
+          >
             {@page_title}
           </h1>
           <div :if={@status_badges != []} class="flex flex-wrap gap-2 pt-1">
-            <span
-              :for={badge <- @status_badges}
-              class="inline-flex items-center rounded-md border border-base-300 px-2 py-0.5 text-xs font-medium text-base-content/80"
-              id={badge[:id]}
-            >
-              {badge.label}
-            </span>
+            <.badge :for={badge <- @status_badges} id={badge[:id]}>{badge.label}</.badge>
           </div>
         </div>
         <div :if={@page_actions != []} class="flex flex-wrap items-center gap-2">
