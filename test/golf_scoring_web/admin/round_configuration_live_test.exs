@@ -34,6 +34,29 @@ defmodule GolfScoringWeb.Admin.RoundConfigurationLiveTest do
     :ok
   end
 
+  test "same-name starters have distinct staff labels before tee assignment", %{conn: conn} do
+    setup = seed_configuration_context!()
+
+    entries =
+      for _ <- 1..2 do
+        player = create_player!(%{surname: "Links", latest_handicap_index: nil})
+
+        {:ok, entry} =
+          Competition.add_round_entry(setup.event.id, setup.round.id, player.id,
+            actor: setup.admin
+          )
+
+        entry
+      end
+
+    {:ok, view, _} = live(authenticate(conn, setup.admin.email), setup_path(setup))
+
+    for entry <- entries do
+      label = Competition.EntryNames.label("Pat Links", entry.id)
+      assert has_element?(view, "#starting-entry-#{entry.id} h3", label)
+    end
+  end
+
   describe "A — authorization" do
     test "event admin can open round configuration", %{conn: conn} do
       setup = seed_configuration_context!()
@@ -588,6 +611,13 @@ defmodule GolfScoringWeb.Admin.RoundConfigurationLiveTest do
       assert has_element?(view, "#competition-configuration-status")
       assert checklist_done?(view, "route")
       assert checklist_done?(view, "tee_snapshots")
+
+      assert has_element?(
+               view,
+               "#competition-check-competition span[aria-label='Incomplete']",
+               "○"
+             )
+
       refute checklist_done?(view, "competition")
       refute checklist_done?(view, "mystery_rules")
     end
@@ -992,7 +1022,7 @@ defmodule GolfScoringWeb.Admin.RoundConfigurationLiveTest do
   end
 
   defp checklist_done?(view, key) do
-    has_element?(view, "#competition-check-#{key} span.text-success")
+    has_element?(view, "#competition-check-#{key} span[aria-label='Complete']", "✓")
   end
 
   defp set_round_state!(round, state) do

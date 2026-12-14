@@ -176,8 +176,8 @@ body {
   padding: clamp(0.875rem, 2vw, 1.5rem);
 }
 
-#course-setup .fieldset { min-width: 0; margin: 0; padding: 0; }
-#course-setup .label { color: inherit; opacity: 1; font-size: 0.875rem; }
+:is(#course-setup, #round-setup, #admin-dashboard) .fieldset { min-width: 0; margin: 0; padding: 0; }
+:is(#course-setup, #round-setup, #admin-dashboard) .label { color: inherit; opacity: 1; font-size: 0.875rem; }
 .course-control {
   display: block;
   width: 100%;
@@ -218,3 +218,4 @@ body {
   padding-block: 0.375rem;
   border-bottom: 1px solid var(--color-line);
 }
+.course-action:disabled, .course-secondary:disabled { cursor: not-allowed; background: var(--color-base-100); color: var(--color-fairway); border: 1px dashed currentColor; }

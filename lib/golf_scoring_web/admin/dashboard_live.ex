@@ -32,7 +32,16 @@ defmodule GolfScoringWeb.Admin.DashboardLive do
   end
 
   @impl true
-  def handle_params(params, _, socket), do: {:noreply, load(socket, params["event_id"])}
+  def handle_params(params, _, socket) do
+    socket = load(socket, params["event_id"])
+    course = params["course_id"]
+
+    if Enum.any?(socket.assigns.data.courses || [], fn {_, id} -> id == course end) do
+      {:noreply, assign(socket, :course_id, course)}
+    else
+      {:noreply, socket}
+    end
+  end
 
   defp load(socket, requested) do
     data = EventOperations.load(socket.assigns.current_staff_user, requested)
@@ -206,41 +215,34 @@ defmodule GolfScoringWeb.Admin.DashboardLive do
       >
         <section id="admin-dashboard" class="space-y-6">
           <p :if={@opening_notice} role="status" id="opening-notice">{@opening_notice}</p>
-          <Components.operations data={@data} requested={@requested} course_id={@course_id} />
-          <div class="max-w-3xl border-t border-base-300 pt-6">
-            <h2 class="text-lg font-semibold">Event creation</h2>
-            <p class="mt-2 text-sm text-base-content/70">
-              Create a draft Event with an initial Event Admin assignment.
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <h2 class="text-2xl font-semibold tracking-tight">Your events</h2>
+            <button
+              :if={@can_create_event}
+              class="course-action"
+              id="create-event-button"
+              phx-click="create_event"
+              phx-disable-with="Creating…"
+            >
+              Create Event
+            </button>
+            <p :if={!@can_create_event} id="create-event-unavailable" class="text-sm">
+              A system administrator can create events.
             </p>
-
-            <div class="mt-4 flex flex-wrap items-center gap-3">
-              <%= if @can_create_event do %>
-                <button
-                  class="min-h-11 rounded border border-current px-4 font-semibold hover:bg-base-200 focus-visible:outline-2"
-                  id="create-event-button"
-                  phx-click="create_event"
-                >
-                  Create Event
-                </button>
-              <% else %>
-                <p id="create-event-unavailable" class="text-sm text-base-content/70">
-                  Event creation requires an active SYSTEM_ADMIN account.
-                </p>
-              <% end %>
-            </div>
-
-            <%= if @last_event_id && @last_event_id == @event_id do %>
-              <div id="last-created-event" data-event-id={@last_event_id} class="mt-4 space-y-2">
-                <p class="text-sm text-success">Event created.</p>
-                <.link
-                  navigate={~p"/admin/events/#{@last_event_id}/course-setup"}
-                  class="inline-block py-3 underline focus-visible:outline-2"
-                >
-                  Open course setup
-                </.link>
-              </div>
-            <% end %>
           </div>
+          <div
+            :if={@last_event_id && @last_event_id == @event_id && @data.rounds == []}
+            id="last-created-event"
+            data-event-id={@last_event_id}
+            class="rounded-xl bg-fairway-soft p-4 text-fairway"
+          >
+            Event created. Choose an existing course below or
+            <.link
+              navigate={~p"/admin/events/#{@last_event_id}/course-setup"}
+              class="inline-block py-2 font-semibold underline"
+            >Open course setup</.link>
+          </div>
+          <Components.operations data={@data} requested={@requested} course_id={@course_id} />
         </section>
       </AppShell.staff>
     </Layouts.app>

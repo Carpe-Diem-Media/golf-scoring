@@ -8,75 +8,80 @@ defmodule GolfScoringWeb.Admin.Components do
 
   def operations(assigns) do
     ~H"""
-    <section id="event-operations" class="max-w-3xl space-y-5 [overflow-wrap:anywhere]">
+    <section id="event-operations" class="space-y-5 [overflow-wrap:anywhere]">
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <h2 class="text-xl font-semibold">Event operations</h2>
+        <h2 class="text-sm font-semibold text-fairway">Event operations</h2>
         <button
           id="refresh-operations"
           phx-click="refresh"
           phx-disable-with="Refreshing…"
-          class="min-h-11 rounded border border-current px-4 font-semibold hover:bg-base-200 focus-visible:outline-2"
+          class="course-secondary"
         >Refresh</button>
       </div>
       <p :if={@requested && !@data.selected} role="alert">
         Event unavailable. Check your staff assignment.
       </p>
       <p :if={!@requested && @data.events == []}>No events are available to manage.</p>
-      <nav :if={@data.events != []} aria-label="Managed events" class="flex flex-wrap gap-x-5">
-        <div :for={event <- @data.events} class="flex flex-wrap items-center gap-x-3">
+      <nav
+        :if={@data.events != []}
+        aria-label="Managed events"
+        class="grid gap-2 sm:grid-cols-2 xl:grid-cols-3"
+      >
+        <div :for={{event, position} <- Enum.with_index(@data.events, 1)} class="min-w-0">
           <.link
             patch={~p"/admin?#{[event_id: event.id]}"}
             aria-current={if event == @data.selected, do: "page"}
-            class="py-3 underline underline-offset-4 hover:decoration-2 focus-visible:outline-2 aria-[current=page]:font-semibold aria-[current=page]:decoration-2"
+            class="block rounded-xl border border-line p-4 hover:bg-fairway-soft aria-[current=page]:border-fairway aria-[current=page]:bg-fairway-soft"
           >
-            {event.name || "Event #{String.slice(event.id, 0, 8)}"}
+            <span class="block font-semibold">{event.name || "Untitled event #{position}"}</span>
+            <span class="text-sm">{event_date(event)} ({Phoenix.Naming.humanize(event.state)})</span>
           </.link>
-          <span class="text-sm">
-            {event_date(event)} ({Phoenix.Naming.humanize(event.state)})
-          </span>
         </div>
       </nav>
       <p :if={@data.selected && @data.selected.state == :cancelled} id="event-cancelled" role="status">
         Event cancelled. Player access is closed.
       </p>
       <div :if={@data.selected && @data.selected.state != :cancelled} class="space-y-6">
-        <p :if={@data.rounds == []}>No rounds have been added to this event.</p>
-        <div class="flex flex-wrap gap-x-6">
-          <.link
-            :if={@data.selected.admin?}
-            navigate={~p"/admin/events/#{@data.selected.id}/course-setup"}
-            class={link_style()}
-          >Course setup</.link>
-          <.link navigate={~p"/admin/events/#{@data.selected.id}/messages"} class={link_style()}>Messages</.link>
-        </div>
-        <p :if={@data.courses == []}>Set up a course before creating a round.</p>
-        <.form
-          :if={@data.courses not in [nil, []]}
-          id="create-round"
-          for={%{}}
-          phx-submit="create_round"
-          class="flex flex-wrap items-end gap-3"
-        >
-          <input type="hidden" name="event_id" value={@data.selected.id} />
-          <div class="min-w-0 grow [&_.label]:text-base-content [&_.fieldset]:mb-0">
-            <.input
-              type="select"
-              id="round-course"
-              class="min-h-11 w-full rounded border border-current bg-base-100 px-3 text-base focus-visible:outline-2"
-              name="course_id"
-              label="Course for the new round"
-              prompt="Choose a course"
-              options={@data.courses}
-              value={@course_id}
-              required
-            />
+        <div class="course-panel space-y-3">
+          <h3 class="text-xl font-semibold">{@data.selected.name || "Event setup"}</h3>
+          <p :if={@data.rounds == []}>No rounds have been added to this event.</p>
+          <div class="flex flex-wrap gap-x-6">
+            <.link
+              :if={@data.selected.admin?}
+              navigate={~p"/admin/events/#{@data.selected.id}/course-setup"}
+              class={link_style()}
+            >Course setup</.link>
+            <.link navigate={~p"/admin/events/#{@data.selected.id}/messages"} class={link_style()}>Messages</.link>
           </div>
-          <button
-            type="submit"
-            phx-disable-with="Creating…"
-            class="min-h-11 rounded border border-current px-4 font-semibold hover:bg-base-200 focus-visible:outline-2"
-          >Create round</button>
-        </.form>
+          <p :if={@data.courses == []}>Set up a course before creating a round.</p>
+          <.form
+            :if={@data.courses not in [nil, []]}
+            id="create-round"
+            for={%{}}
+            phx-submit="create_round"
+            class="flex flex-wrap items-end gap-3"
+          >
+            <input type="hidden" name="event_id" value={@data.selected.id} />
+            <div class="min-w-0 grow [&_.label]:text-base-content [&_.fieldset]:mb-0">
+              <.input
+                type="select"
+                id="round-course"
+                class="course-control"
+                name="course_id"
+                label="Course for the new round"
+                prompt="Choose a course"
+                options={@data.courses}
+                value={@course_id}
+                required
+              />
+            </div>
+            <button
+              type="submit"
+              phx-disable-with="Creating…"
+              class="course-action"
+            >Create round</button>
+          </.form>
+        </div>
         <.publication
           :if={@data.selected.admin? and @data.selected.state == :draft}
           event={@data.selected}
@@ -84,7 +89,7 @@ defmodule GolfScoringWeb.Admin.Components do
         />
         <section
           :if={@data.selected.state == :published}
-          class="space-y-2 border-t border-base-300 pt-5"
+          class="course-panel space-y-2"
         >
           <% ready? = Enum.any?(@data.rounds, &(&1.state == :ready)) %>
           <p :if={!ready?}>Mark at least one round ready before going live.</p>
@@ -99,12 +104,12 @@ defmodule GolfScoringWeb.Admin.Components do
             phx-value-event_id={@data.selected.id}
             phx-disable-with="Checking…"
             disabled={!ready?}
-            class="min-h-11 rounded border border-current px-4 font-semibold enabled:hover:bg-base-200 focus-visible:outline-2"
+            class="course-action"
           >Mark event live</button>
         </section>
         <section
           :if={@data.selected.state == :live and @data.selected.admin?}
-          class="space-y-2 border-t border-base-300 pt-5"
+          class="course-panel space-y-2"
         >
           <% complete? =
             GolfScoring.Competition.Event.rounds_complete?(Enum.map(@data.rounds, & &1.state)) %>
@@ -119,7 +124,7 @@ defmodule GolfScoringWeb.Admin.Components do
             phx-value-event_id={@data.selected.id}
             phx-disable-with="Checking…"
             disabled={!complete?}
-            class="min-h-11 rounded border border-current px-4 font-semibold enabled:hover:bg-base-200 focus-visible:outline-2"
+            class="course-action"
           >Complete event</button>
         </section>
         <.round_summary
@@ -129,10 +134,11 @@ defmodule GolfScoringWeb.Admin.Components do
           event={@data.selected.id}
           event_state={@data.selected.state}
         />
-        <section
+        <details
           :if={@data.selected.admin? and @data.selected.state in [:draft, :published, :live]}
-          class="space-y-3 border-t border-base-300 pt-5"
+          class="course-panel space-y-3"
         >
+          <summary class="cursor-pointer py-3 font-medium">Cancel event</summary>
           <p>
             Cancellation stops play and cancels every round, including finalized rounds. Scores are kept, but results lose official status. This cannot be undone.
           </p>
@@ -142,9 +148,9 @@ defmodule GolfScoringWeb.Admin.Components do
             phx-value-event_id={@data.selected.id}
             data-confirm={"Cancel #{@data.selected.name || "this event"} and all rounds? This cannot be undone."}
             phx-disable-with="Cancelling…"
-            class="min-h-11 rounded border border-current px-4 font-semibold hover:bg-base-200 focus-visible:outline-2"
+            class="course-secondary"
           >Cancel entire event</button>
-        </section>
+        </details>
       </div>
     </section>
     """
@@ -157,7 +163,7 @@ defmodule GolfScoringWeb.Admin.Components do
 
   defp publication(assigns) do
     ~H"""
-    <section class="space-y-3 border-t border-base-300 pt-5">
+    <section class="course-panel space-y-3">
       <h3 class="text-lg font-semibold">Publish event</h3>
       <%= if Enum.any?(@rounds, &(&1.state != :cancelled)) do %>
         <p class="text-sm">
@@ -177,7 +183,7 @@ defmodule GolfScoringWeb.Admin.Components do
               label="Event name"
               value={@event.name}
               required
-              class="min-h-11 w-full rounded border border-current bg-base-100 px-3 text-base focus-visible:outline-2"
+              class="course-control"
             />
           </div>
           <.input
@@ -187,10 +193,10 @@ defmodule GolfScoringWeb.Admin.Components do
             label="Playing date"
             value={@event.playing_date}
             required
-            class="min-h-11 w-full rounded border border-current bg-base-100 px-3 text-base focus-visible:outline-2"
+            class="course-control"
           />
           <button
-            class="min-h-11 rounded border border-current px-4 font-semibold hover:bg-base-200 focus-visible:outline-2"
+            class="course-action"
             phx-disable-with="Publishing…"
           >Publish event</button>
         </.form>
@@ -205,13 +211,38 @@ defmodule GolfScoringWeb.Admin.Components do
 
   defp round_summary(assigns) do
     ~H"""
-    <article id={"operations-#{@row.id}"} class="space-y-3">
+    <article id={"operations-#{@row.id}"} class="course-panel space-y-3">
       <h3 class="text-lg font-semibold">Round {@number} / {@row.course}</h3>
-      <p>{Phoenix.Naming.humanize(@row.state)}</p>
+      <p class="font-medium text-fairway">{Phoenix.Naming.humanize(@row.state)}</p>
       <% counts = @row.counts %>
-      <div :if={@event_state != :completed && counts && counts.opening} class="space-y-2">
-        <p :if={counts.opening != %{}} class="text-sm">
-          Before scoring can open, resolve the issues in {opening_areas(counts.opening)}. Then refresh the dashboard.
+      <div
+        :if={@event_state != :completed && counts && counts.opening}
+        class="space-y-2 rounded-xl bg-fairway-soft p-4"
+      >
+        <div :if={counts.opening != %{}} class="space-y-2">
+          <p class="text-sm">
+            Before scoring can open, resolve the issues in {opening_areas(counts.opening)}. Then refresh the dashboard.
+          </p>
+          <%= cond do %>
+            <% counts.opening[:setup] -> %>
+              <.link
+                class="course-action inline-block"
+                navigate={~p"/admin/events/#{@event}/rounds/#{@row.id}/setup"}
+              >Check round settings</.link>
+            <% counts.opening[:registration] -> %>
+              <.link
+                class="course-action inline-block"
+                navigate={~p"/admin/events/#{@event}/rounds/#{@row.id}/registration"}
+              >Review starting players</.link>
+            <% true -> %>
+              <.link
+                class="course-action inline-block"
+                navigate={~p"/admin/events/#{@event}/rounds/#{@row.id}/groups"}
+              >Review groups and roles</.link>
+          <% end %>
+        </div>
+        <p :if={counts.opening == %{} && @row.state == :draft}>
+          All checks passed. Mark this round ready to continue.
         </p>
         <p :if={@row.state == :ready and @event_state != :live} class="text-sm">
           Scoring stays closed until the event is live.
@@ -231,36 +262,44 @@ defmodule GolfScoringWeb.Admin.Components do
               else: "Open scoring for round #{@number}"
           }
           disabled={counts.opening != %{} or (@row.state == :ready and @event_state != :live)}
-          class="min-h-11 rounded border border-current px-4 font-semibold enabled:hover:bg-base-200 focus-visible:outline-2"
+          class="course-action"
         >
           {if @row.state == :draft, do: "Mark ready", else: "Open scoring"}
         </button>
       </div>
-      <dl :if={counts} class="divide-y divide-base-300 border-y border-base-300 tabular-nums">
+      <dl :if={counts} class="divide-y divide-line border-y border-line tabular-nums">
+        <.area
+          :if={counts.opening}
+          label="Round setup"
+          path={~p"/admin/events/#{@event}/rounds/#{@row.id}/setup"}
+        >
+          <span :if={counts.opening[:setup]}>Setup blockers ({counts.opening[:setup]})</span>
+          <span :if={!counts.opening[:setup]}>Round settings complete</span>
+          <p :if={counts.opening[:setup]}>Check the route, tees, handicaps and scoring tracks.</p>
+        </.area>
         <.area label="Registration" path={~p"/admin/events/#{@event}/rounds/#{@row.id}/registration"}>
-          {counts.registration[:checked_in] || 0} checked in, {counts.registration[:expected] || 0} awaiting check-in, {counts.registration[
-            :no_show
-          ] || 0} no-shows, {counts.registration[:withdrawn_before_start] || 0} withdrawn, {counts.registration[
-            :replaced_before_start
-          ] || 0} replaced
+          <%= if counts.registration == %{} do %>
+            No players registered yet.
+          <% else %>
+            {counts.registration[:checked_in] || 0} checked in, {counts.registration[:expected] || 0} awaiting check-in<span :if={
+              counts.registration[:no_show]
+            }>, {counts.registration.no_show} no-shows</span><span :if={
+              counts.registration[:withdrawn_before_start]
+            }>, {counts.registration.withdrawn_before_start} withdrawn</span><span :if={
+              counts.registration[:replaced_before_start]
+            }>, {counts.registration.replaced_before_start} replaced</span>
+          <% end %>
           <p :if={counts.opening && counts.opening[:registration]}>
             Registration blockers ({counts.opening.registration}). Check the starting players.
           </p>
         </.area>
         <.area
           :if={counts.opening}
-          label="Round setup"
-          path={~p"/admin/events/#{@event}/rounds/#{@row.id}/setup"}
-        >
-          Setup blockers ({counts.opening[:setup] || 0})
-          <p :if={counts.opening[:setup]}>Check the route, tees, handicaps and scoring tracks.</p>
-        </.area>
-        <.area
-          :if={counts.opening}
           label="Groups and roles"
           path={~p"/admin/events/#{@event}/rounds/#{@row.id}/groups"}
         >
-          Group and side blockers ({counts.opening[:groups] || 0})
+          <span :if={counts.opening[:groups]}>Group and side blockers ({counts.opening[:groups]})</span>
+          <span :if={!counts.opening[:groups]}>Groups and roles complete</span>
           <p :if={counts.opening[:groups]}>
             Check group starts, partnerships, scorers and verifiers.
           </p>
@@ -314,5 +353,5 @@ defmodule GolfScoringWeb.Admin.Components do
 
   defp link_style,
     do:
-      "inline-block py-3 font-semibold underline underline-offset-4 hover:decoration-2 focus-visible:outline-2"
+      "inline-block py-3 text-fairway font-semibold underline underline-offset-4 hover:decoration-2 focus-visible:outline-2"
 end

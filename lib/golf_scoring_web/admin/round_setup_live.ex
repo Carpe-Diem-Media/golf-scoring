@@ -8,6 +8,7 @@ defmodule GolfScoringWeb.Admin.RoundSetupLive do
   alias GolfScoring.Accounts.Checks.ActiveEventRole
   alias GolfScoring.Accounts.StaffUser
   alias GolfScoring.Competition
+  alias GolfScoring.Competition.EntryNames
   alias GolfScoring.Competition.MysteryHoleRule
   alias GolfScoring.Competition.Round
   alias GolfScoring.Competition.RoundCompetition
@@ -154,10 +155,10 @@ defmodule GolfScoringWeb.Admin.RoundSetupLive do
   end
 
   @impl true
-  def handle_event("snapshot_tees", %{"snapshot" => params}, socket) do
+  def handle_event("snapshot_tees", params, socket) do
     case mutate_allowed(socket) do
       :read_only -> noreply_read_only(socket)
-      :ok -> handle_snapshot_tees(params, socket)
+      :ok -> handle_snapshot_tees(Map.get(params, "snapshot", %{}), socket)
     end
   end
 
@@ -384,12 +385,96 @@ defmodule GolfScoringWeb.Admin.RoundSetupLive do
       >
         <section id="round-setup" class="space-y-6">
           <p id="round-state" class="sr-only">State: {@round.state}</p>
-          <div class="rounded-2xl border border-base-300 bg-base-100 p-6 shadow-sm space-y-4">
+          <%= if @can_mutate do %>
+            <div class="course-panel space-y-4">
+              <h2 class="text-lg font-semibold">Round route</h2>
+              <p :if={@round_holes == []}>
+                Check the playing order, then save the route. You can change each hole below.
+              </p>
+              <ol id="round-route-list" class="flex flex-wrap gap-3 text-sm">
+                <li :for={hole <- @round_holes}>
+                  Hole {hole.display_hole_number}
+                </li>
+              </ol>
+              <.form id="round-route-form" for={%{}} phx-submit="save_route">
+                <div
+                  id="round-route-selectors"
+                  class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6"
+                >
+                  <%= for play_order <- 1..18 do %>
+                    <.input
+                      class="course-control"
+                      id={"round-route-hole-#{play_order}"}
+                      name={"route[hole_#{play_order}]"}
+                      type="select"
+                      label={"Play #{play_order}"}
+                      value={Map.get(@route_selections, play_order, "")}
+                      options={@course_hole_options}
+                      prompt="Select course hole"
+                    />
+                  <% end %>
+                </div>
+                <button id="round-route-save-button" type="submit" class="course-action mt-3">
+                  Save route
+                </button>
+              </.form>
+            </div>
+
+            <div class="course-panel space-y-4">
+              <h2 class="text-lg font-semibold">Tee profiles for this round</h2>
+              <p>
+                Save a copy of each tee profile players will use. Later course edits won’t change this round.
+              </p>
+              <.link
+                :if={@available_profiles == []}
+                navigate={~p"/admin/events/#{@event_id}/course-setup"}
+                class="font-semibold underline"
+              >Set up tee profiles</.link>
+              <ul id="snapshot-status-list" class="text-sm space-y-1">
+                <li :for={snapshot <- @snapshots}>
+                  {snapshot.rating_label}
+                </li>
+              </ul>
+              <.form id="round-snapshot-form" for={%{}} phx-submit="snapshot_tees">
+                <div id="tee-profile-options" class="space-y-2">
+                  <%= for profile <- @available_profiles do %>
+                    <label class="flex items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        name="snapshot[profile_ids][]"
+                        value={profile.id}
+                        checked={profile.id in @selected_profile_ids}
+                      />
+                      {profile.rating_label} ({profile.tee_set_name})
+                    </label>
+                  <% end %>
+                </div>
+                <button id="round-snapshot-button" type="submit" class="course-action mt-3">
+                  Save selected profiles
+                </button>
+              </.form>
+              <button
+                id="round-clear-snapshots-button"
+                type="button"
+                class="course-secondary mt-3"
+                phx-click="clear_snapshots"
+              >
+                Clear all snapshots
+              </button>
+            </div>
+          <% end %>
+          <div class="course-panel space-y-4">
             <h2 class="text-lg font-semibold">Competition configuration</h2>
 
             <ul id="competition-configuration-status" class="text-sm space-y-1">
               <li :for={item <- @configuration_checklist} id={"competition-check-#{item.key}"}>
-                <span class={if(item.done, do: "text-success", else: "text-warning")}>
+                <span
+                  role="img"
+                  aria-label={if item.done, do: "Complete", else: "Incomplete"}
+                  class={
+                    if(item.done, do: "text-fairway", else: "text-amber-800 dark:text-amber-200")
+                  }
+                >
                   {if item.done, do: "✓", else: "○"}
                 </span>
                 {item.label}
@@ -397,7 +482,7 @@ defmodule GolfScoringWeb.Admin.RoundSetupLive do
             </ul>
 
             <%= if @allowance_invalidation_notice do %>
-              <p id="allowance-invalidation-notice" class="text-sm text-warning">
+              <p id="allowance-invalidation-notice" class="text-sm text-amber-800 dark:text-amber-200">
                 {@allowance_invalidation_notice}
               </p>
             <% end %>
@@ -409,6 +494,7 @@ defmodule GolfScoringWeb.Admin.RoundSetupLive do
               class="flex flex-wrap items-end gap-3"
             >
               <.input
+                class="course-control"
                 id="competition-handicap-allowance"
                 name="allowance[handicap_allowance_percent]"
                 type="number"
@@ -421,7 +507,7 @@ defmodule GolfScoringWeb.Admin.RoundSetupLive do
               <button
                 id="competition-allowance-save"
                 type="submit"
-                class="btn btn-primary"
+                class="course-action"
                 disabled={not @can_mutate}
               >
                 Save allowance
@@ -429,9 +515,9 @@ defmodule GolfScoringWeb.Admin.RoundSetupLive do
             </.form>
           </div>
 
-          <div class="rounded-2xl border border-base-300 bg-base-100 p-6 shadow-sm space-y-4">
+          <div class="course-panel space-y-4">
             <h2 class="text-lg font-semibold">Starting entries</h2>
-            <p class="text-sm text-base-content/70">
+            <p class="text-sm text-fairway">
               {length(@starting_entries)} starter(s) in this Round.
             </p>
 
@@ -439,10 +525,9 @@ defmodule GolfScoringWeb.Admin.RoundSetupLive do
               <article
                 :for={entry <- @starting_entries}
                 id={"starting-entry-#{entry.id}"}
-                class="rounded-xl border border-base-200 p-4 space-y-3"
+                class="rounded-xl border border-line p-4 space-y-3"
               >
-                <h3 class="font-medium">{entry.display_name}</h3>
-                <p class="text-xs text-base-content/60">Entry {entry.id}</p>
+                <h3 class="font-medium">{entry.name}</h3>
 
                 <.form
                   id={"entry-tee-form-#{entry.id}"}
@@ -452,6 +537,7 @@ defmodule GolfScoringWeb.Admin.RoundSetupLive do
                 >
                   <input type="hidden" name="entry[round_entry_id]" value={entry.id} />
                   <.input
+                    class="course-control"
                     id={"entry-tee-#{entry.id}"}
                     name="entry[snapshot_id]"
                     type="select"
@@ -461,7 +547,7 @@ defmodule GolfScoringWeb.Admin.RoundSetupLive do
                     prompt="Select snapshot"
                     disabled={not @can_mutate}
                   />
-                  <button type="submit" class="btn btn-sm btn-outline" disabled={not @can_mutate}>
+                  <button type="submit" class="course-secondary" disabled={not @can_mutate}>
                     Assign tee
                   </button>
                 </.form>
@@ -475,6 +561,7 @@ defmodule GolfScoringWeb.Admin.RoundSetupLive do
                   >
                     <input type="hidden" name="handicap[round_entry_id]" value={entry.id} />
                     <.input
+                      class="course-control"
                       id={"entry-hi-#{entry.id}"}
                       name="handicap[source_handicap_index]"
                       type="text"
@@ -482,7 +569,7 @@ defmodule GolfScoringWeb.Admin.RoundSetupLive do
                       value={entry.source_handicap_index_input}
                       disabled={not @can_mutate}
                     />
-                    <button type="submit" class="btn btn-sm btn-outline" disabled={not @can_mutate}>
+                    <button type="submit" class="course-secondary" disabled={not @can_mutate}>
                       Confirm HI
                     </button>
                   </.form>
@@ -495,6 +582,7 @@ defmodule GolfScoringWeb.Admin.RoundSetupLive do
                   >
                     <input type="hidden" name="no_hi[round_entry_id]" value={entry.id} />
                     <.input
+                      class="course-control"
                       id={"entry-deemed-#{entry.id}"}
                       name="no_hi[deemed_handicap_basis]"
                       type="text"
@@ -503,6 +591,7 @@ defmodule GolfScoringWeb.Admin.RoundSetupLive do
                       disabled={not @can_mutate}
                     />
                     <.input
+                      class="course-control"
                       id={"entry-no-hi-provenance-#{entry.id}"}
                       name="no_hi[source_reference]"
                       type="text"
@@ -510,7 +599,7 @@ defmodule GolfScoringWeb.Admin.RoundSetupLive do
                       value={entry.no_hi_source_reference_input}
                       disabled={not @can_mutate}
                     />
-                    <button type="submit" class="btn btn-sm btn-outline" disabled={not @can_mutate}>
+                    <button type="submit" class="course-secondary" disabled={not @can_mutate}>
                       Apply no-HI
                     </button>
                   </.form>
@@ -527,7 +616,7 @@ defmodule GolfScoringWeb.Admin.RoundSetupLive do
                   <button
                     id={"build-course-handicap-#{entry.id}"}
                     type="button"
-                    class="btn btn-sm btn-secondary"
+                    class="course-secondary"
                     phx-click="build_course_handicap"
                     phx-value-round_entry_id={entry.id}
                     disabled={not @can_mutate}
@@ -537,7 +626,7 @@ defmodule GolfScoringWeb.Admin.RoundSetupLive do
                   <button
                     id={"build-playing-handicap-#{entry.id}"}
                     type="button"
-                    class="btn btn-sm btn-secondary"
+                    class="course-secondary"
                     phx-click="build_playing_handicap"
                     phx-value-round_entry_id={entry.id}
                     disabled={not @can_mutate}
@@ -549,10 +638,10 @@ defmodule GolfScoringWeb.Admin.RoundSetupLive do
             </div>
           </div>
 
-          <div class="rounded-2xl border border-base-300 bg-base-100 p-6 shadow-sm space-y-4">
+          <div class="course-panel space-y-4">
             <h2 class="text-lg font-semibold">Scoring tracks</h2>
             <%= if scoring_track_locked?(@standard_track) or scoring_track_locked?(@mystery_track) do %>
-              <p id="scoring-tracks-locked-notice" class="text-sm text-base-content/70">
+              <p id="scoring-tracks-locked-notice" class="text-sm text-fairway">
                 Locked scoring tracks are read-only on this screen.
               </p>
             <% end %>
@@ -560,7 +649,7 @@ defmodule GolfScoringWeb.Admin.RoundSetupLive do
               <button
                 id="save-standard-track"
                 type="button"
-                class="btn btn-outline"
+                class="course-secondary"
                 phx-click="save_standard_track"
                 disabled={not scoring_track_configurable?(@can_mutate, @standard_track)}
               >
@@ -569,7 +658,7 @@ defmodule GolfScoringWeb.Admin.RoundSetupLive do
               <button
                 id="save-mystery-track"
                 type="button"
-                class="btn btn-outline"
+                class="course-secondary"
                 phx-click="save_mystery_track"
                 disabled={not scoring_track_configurable?(@can_mutate, @mystery_track)}
               >
@@ -579,9 +668,12 @@ defmodule GolfScoringWeb.Admin.RoundSetupLive do
           </div>
 
           <%= if @can_configure_mystery and @mystery_track do %>
-            <div class="rounded-2xl border border-base-300 bg-base-100 p-6 shadow-sm space-y-4">
+            <div class="course-panel space-y-4">
               <h2 class="text-lg font-semibold">Mystery hole rules</h2>
-              <div id="mystery-hole-rules" class="grid gap-3 sm:grid-cols-2">
+              <div
+                id="mystery-hole-rules"
+                class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6"
+              >
                 <%= for hole <- @round_holes do %>
                   <.form
                     id={"mystery-rule-form-#{hole.id}"}
@@ -591,6 +683,7 @@ defmodule GolfScoringWeb.Admin.RoundSetupLive do
                   >
                     <input type="hidden" name="rule[round_hole_id]" value={hole.id} />
                     <.input
+                      class="course-control"
                       id={"mystery-rule-#{hole.id}"}
                       name="rule[selection]"
                       type="select"
@@ -608,7 +701,7 @@ defmodule GolfScoringWeb.Admin.RoundSetupLive do
                     <button
                       id={"mystery-rule-save-#{hole.id}"}
                       type="submit"
-                      class="btn btn-sm btn-primary"
+                      class="course-action"
                       disabled={
                         not mystery_rules_configurable?(
                           @can_mutate,
@@ -625,69 +718,7 @@ defmodule GolfScoringWeb.Admin.RoundSetupLive do
             </div>
           <% end %>
 
-          <%= if @can_mutate do %>
-            <div class="rounded-2xl border border-base-300 bg-base-100 p-6 shadow-sm space-y-4">
-              <h2 class="text-lg font-semibold">Round route</h2>
-              <ol id="round-route-list" class="list-decimal pl-5 text-sm space-y-1">
-                <li :for={hole <- @round_holes}>
-                  play {hole.play_order} · course hole {hole.course_hole_id}
-                </li>
-              </ol>
-              <.form id="round-route-form" for={%{}} phx-submit="save_route">
-                <div id="round-route-selectors" class="grid gap-3 sm:grid-cols-2">
-                  <%= for play_order <- 1..18 do %>
-                    <.input
-                      id={"round-route-hole-#{play_order}"}
-                      name={"route[hole_#{play_order}]"}
-                      type="select"
-                      label={"Play #{play_order}"}
-                      value={Map.get(@route_selections, play_order, "")}
-                      options={@course_hole_options}
-                      prompt="Select course hole"
-                    />
-                  <% end %>
-                </div>
-                <button id="round-route-save-button" type="submit" class="btn btn-primary mt-3">
-                  Save route
-                </button>
-              </.form>
-            </div>
-
-            <div class="rounded-2xl border border-base-300 bg-base-100 p-6 shadow-sm space-y-4">
-              <h2 class="text-lg font-semibold">Tee profile snapshots</h2>
-              <ul id="snapshot-status-list" class="text-sm space-y-1">
-                <li :for={snapshot <- @snapshots}>
-                  {snapshot.rating_label} · source {snapshot.source_tee_rating_profile_id}
-                </li>
-              </ul>
-              <.form id="round-snapshot-form" for={%{}} phx-submit="snapshot_tees">
-                <div id="tee-profile-options" class="space-y-2">
-                  <%= for profile <- @available_profiles do %>
-                    <label class="flex items-center gap-2 text-sm">
-                      <input
-                        type="checkbox"
-                        name="snapshot[profile_ids][]"
-                        value={profile.id}
-                        checked={profile.id in @selected_profile_ids}
-                      />
-                      {profile.rating_label} ({profile.tee_set_name})
-                    </label>
-                  <% end %>
-                </div>
-                <button id="round-snapshot-button" type="submit" class="btn btn-primary mt-3">
-                  Snapshot selected profiles
-                </button>
-              </.form>
-              <button
-                id="round-clear-snapshots-button"
-                type="button"
-                class="btn btn-outline mt-3"
-                phx-click="clear_snapshots"
-              >
-                Clear all snapshots
-              </button>
-            </div>
-          <% end %>
+          <.link navigate={@dashboard_path} class="course-action inline-block">Review event readiness</.link>
         </section>
       </AppShell.staff>
     </Layouts.app>
@@ -1097,7 +1128,9 @@ defmodule GolfScoringWeb.Admin.RoundSetupLive do
     handicap_allowance_percent = competition_allowance(round_competition)
     {standard_track, mystery_track} = load_scoring_tracks(round_competition)
     mystery_rule_selections = mystery_rule_selections(mystery_track)
-    starting_entries = list_starting_entries(round.id, round_competition)
+
+    starting_entries =
+      round.id |> list_starting_entries(round_competition) |> EntryNames.distinguish()
 
     course_hole_options =
       Enum.map(course_holes, fn hole ->
@@ -1105,9 +1138,11 @@ defmodule GolfScoringWeb.Admin.RoundSetupLive do
       end)
 
     route_selections =
-      round_holes
-      |> Enum.sort_by(& &1.play_order)
-      |> Map.new(fn hole -> {hole.play_order, hole.course_hole_id} end)
+      if round_holes == [] and Enum.map(course_holes, & &1.hole_number) == Enum.to_list(1..18) do
+        Map.new(course_holes, &{&1.hole_number, &1.id})
+      else
+        Map.new(round_holes, &{&1.play_order, &1.course_hole_id})
+      end
 
     selected_profile_ids = Enum.map(snapshots, & &1.source_tee_rating_profile_id)
 
@@ -1241,7 +1276,7 @@ defmodule GolfScoringWeb.Admin.RoundSetupLive do
 
     %{
       id: Ecto.UUID.cast!(id),
-      display_name: "#{first_name} #{surname}",
+      name: "#{first_name} #{surname}",
       round_tee_profile_snapshot_id: tee_uuid,
       player_has_handicap_index?: player_has_hi?,
       source_handicap_index: parse_optional_decimal(source_hi),
