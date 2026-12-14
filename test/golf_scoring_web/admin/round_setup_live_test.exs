@@ -107,6 +107,9 @@ defmodule GolfScoringWeb.Admin.RoundSetupLiveTest do
 
     assert before_count == 1
 
+    assert render_submit(view, "snapshot_tees", %{}) =~ "Select at least one tee profile"
+    assert has_element?(view, "#snapshot-status-list li", setup.profile.rating_label)
+
     render_submit(element(view, "#round-snapshot-form"), %{"snapshot" => %{}})
 
     after_count =

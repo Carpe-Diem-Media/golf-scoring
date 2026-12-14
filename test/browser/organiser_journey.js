@@ -100,6 +100,10 @@ async function createRound() {
   await staff.locator("#tee-profile-options").getByLabel(/Pilot White/).check();
   await click("#round-snapshot-button");
   await expect(staff.locator("#snapshot-status-list")).toContainText("Pilot White");
+  await staff.locator("#tee-profile-options").getByLabel(/Pilot White/).uncheck();
+  await click("#round-snapshot-button");
+  await expect(staff.getByText(/Select at least one tee profile/)).toBeVisible();
+  await expect(staff.locator("#snapshot-status-list")).toContainText("Pilot White");
   await staff.locator("#competition-handicap-allowance").fill("100");
   await click("#competition-allowance-save");
   await staff.getByText("Handicap allowance saved (100%).").waitFor();

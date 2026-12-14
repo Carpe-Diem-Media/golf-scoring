@@ -155,10 +155,10 @@ defmodule GolfScoringWeb.Admin.RoundSetupLive do
   end
 
   @impl true
-  def handle_event("snapshot_tees", %{"snapshot" => params}, socket) do
+  def handle_event("snapshot_tees", params, socket) do
     case mutate_allowed(socket) do
       :read_only -> noreply_read_only(socket)
-      :ok -> handle_snapshot_tees(params, socket)
+      :ok -> handle_snapshot_tees(Map.get(params, "snapshot", %{}), socket)
     end
   end
 
