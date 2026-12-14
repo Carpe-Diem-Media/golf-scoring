@@ -47,11 +47,11 @@ defmodule GolfScoringWeb.Admin.CourseSetupLive do
     staff = Repo.get!(StaffUser, socket.assigns.current_staff_user.id)
     event_id = socket.assigns.event_id
 
-    case GolfCatalog.create_course(event_id, params, actor: staff) do
+    case create_course_with_holes(event_id, params, staff) do
       {:ok, course} ->
         {:noreply,
          socket
-         |> put_flash(:info, "Course created.")
+         |> put_flash(:info, "Course created with 18 holes. Enter the scorecard details below.")
          |> assign(:courses, list_active_courses())
          |> assign(:selected_course_id, course.id)
          |> refresh_course_details(course.id)}
@@ -354,6 +354,30 @@ defmodule GolfScoringWeb.Admin.CourseSetupLive do
       tee_sets: list_tee_sets(course_id),
       tee_profiles: list_tee_profiles(course_id)
     )
+  end
+
+  defp create_course_with_holes(event_id, params, staff) do
+    Repo.transaction(fn ->
+      case GolfCatalog.create_course(event_id, params, actor: staff) do
+        {:ok, course} ->
+          Enum.each(1..18, &create_hole!(event_id, course.id, &1, staff))
+          course
+
+        {:error, error} ->
+          Repo.rollback(error)
+      end
+    end)
+  end
+
+  defp create_hole!(event_id, course_id, hole_number, staff) do
+    case GolfCatalog.configure_course_hole(
+           event_id,
+           %{course_id: course_id, hole_number: hole_number},
+           actor: staff
+         ) do
+      {:ok, _} -> :ok
+      {:error, error} -> Repo.rollback(error)
+    end
   end
 
   defp list_active_courses do

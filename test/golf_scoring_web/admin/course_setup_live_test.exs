@@ -38,6 +38,11 @@ defmodule GolfScoringWeb.Admin.CourseSetupLiveTest do
     [[course_id]] =
       Repo.query!("SELECT id::text FROM courses WHERE name = 'Royal Test' LIMIT 1").rows
 
+    assert Repo.query!(
+             "SELECT hole_number FROM course_holes WHERE course_id = $1::uuid ORDER BY hole_number",
+             [Ecto.UUID.dump!(course_id)]
+           ).rows == Enum.map(1..18, &[&1])
+
     render_change(element(view, "#course-select-form"), %{"course_id" => course_id})
 
     render_submit(element(view, "#course-hole-form"), %{"hole" => %{"hole_number" => "1"}})
