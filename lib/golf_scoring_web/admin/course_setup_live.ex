@@ -6,6 +6,7 @@ defmodule GolfScoringWeb.Admin.CourseSetupLive do
   alias GolfScoring.Accounts.Checks.ActiveEventRole
   alias GolfScoring.Accounts.StaffUser
   alias GolfScoring.GolfCatalog
+  alias GolfScoring.GolfCatalog.Services.CreateStandardCourse
   alias GolfScoring.Repo
   alias GolfScoringWeb.Admin.InputParsing
 
@@ -47,11 +48,14 @@ defmodule GolfScoringWeb.Admin.CourseSetupLive do
     staff = Repo.get!(StaffUser, socket.assigns.current_staff_user.id)
     event_id = socket.assigns.event_id
 
-    case GolfCatalog.create_course(event_id, params, actor: staff) do
+    case CreateStandardCourse.run(event_id, params, staff) do
       {:ok, course} ->
         {:noreply,
          socket
-         |> put_flash(:info, "Course created.")
+         |> put_flash(
+           :info,
+           "Course created with 18 holes. Add a tee set to enter scorecard details."
+         )
          |> assign(:courses, list_active_courses())
          |> assign(:selected_course_id, course.id)
          |> refresh_course_details(course.id)}
