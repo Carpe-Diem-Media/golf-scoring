@@ -22,25 +22,29 @@ defmodule GolfScoringWeb.Admin.SponsorsLive do
   defp targets(data) do
     holes =
       for h <- data.holes do
-        {"Round #{short(h.round_id)} / Hole #{h.number} (play order #{h.order})", "hole:#{h.id}"}
+        {"Round #{data.round_numbers[h.round_id]} / Hole #{h.number} (play order #{h.order})",
+         "hole:#{h.id}"}
       end
 
     competitions =
-      for c <- data.competitions do
+      for {c, number} <- Enum.with_index(data.competitions, 1) do
         type = Phoenix.Naming.humanize(c.type)
 
         label =
-          ["Round #{short(c.round_id)}", type, c.holes && "Hole(s) #{c.holes}", c.prize]
+          [
+            "Round #{data.round_numbers[c.round_id]}",
+            type,
+            c.holes && "Hole(s) #{c.holes}",
+            c.prize
+          ]
           |> Enum.reject(&is_nil/1)
           |> Enum.join(" / ")
 
-        {"#{label} (#{short(c.id)})", "side:#{c.id}"}
+        {"#{label} · Prize #{number}", "side:#{c.id}"}
       end
 
     [{"Event", "event"} | holes ++ competitions]
   end
-
-  defp short(id), do: String.slice(id, 0, 8)
 
   defp target("event"), do: :event
   defp target("hole:" <> id), do: {:round_hole, id}
@@ -120,10 +124,16 @@ defmodule GolfScoringWeb.Admin.SponsorsLive do
         <section
           :if={@data}
           id="sponsors"
-          class="max-w-3xl space-y-5 [overflow-wrap:anywhere] [&_.label]:text-base-content"
+          class="max-w-5xl space-y-5 [overflow-wrap:anywhere]"
         >
-          <p :if={@notice} role="status">{@notice}</p>
-          <details class="border-b border-base-300 pb-3" open={@data.sponsors == []}>
+          <p
+            :if={@notice}
+            role="status"
+            class="rounded-xl bg-fairway-soft p-4 font-medium text-fairway"
+          >
+            {@notice}
+          </p>
+          <details class="course-panel" open={@data.sponsors == []}>
             <summary class="min-h-11 cursor-pointer py-2 font-semibold focus-visible:outline-2">
               Add sponsor
             </summary>
@@ -133,7 +143,7 @@ defmodule GolfScoringWeb.Admin.SponsorsLive do
           <article
             :for={s <- @data.sponsors}
             id={"sponsor-#{s.id}"}
-            class="space-y-3 border-b border-base-300 pb-5"
+            class="course-panel space-y-3"
           >
             <h2 class="text-xl font-semibold">{s.name}</h2>
             <p :if={s.state == :archived}>Archived. All placements are hidden.</p>
@@ -149,7 +159,7 @@ defmodule GolfScoringWeb.Admin.SponsorsLive do
                   phx-click="archive_sponsor"
                   phx-value-id={s.id}
                   data-confirm="Archive this sponsor and hide all placements?"
-                  class={button_class()}
+                  class="course-secondary"
                 >Archive sponsor</button>
               </details>
               <form id={"place-#{s.id}"} phx-submit="place" class="flex flex-wrap items-end gap-x-3">
@@ -162,12 +172,12 @@ defmodule GolfScoringWeb.Admin.SponsorsLive do
                     type="select"
                     options={@targets}
                     value="event"
-                    class={field_class()}
+                    class="course-control"
                   />
                 </div>
-                <button class={[button_class(), "mb-2"]}>Add draft</button>
+                <button class={["course-secondary", "mb-2"]}>Add draft</button>
               </form>
-              <ul class="divide-y divide-base-300">
+              <ul class="divide-y divide-line">
                 <li
                   :for={p <- Map.get(@data.placements, s.id, [])}
                   id={"placement-#{p.id}"}
@@ -182,14 +192,14 @@ defmodule GolfScoringWeb.Admin.SponsorsLive do
                     :if={p.state == :draft}
                     phx-click="publish"
                     phx-value-id={p.id}
-                    class={button_class()}
+                    class="course-secondary"
                   >Publish</button>
                   <button
                     :if={p.state != :archived}
                     phx-click="archive_placement"
                     data-confirm="Archive this placement?"
                     phx-value-id={p.id}
-                    class={button_class()}
+                    class="course-secondary"
                   >Archive</button>
                 </li>
               </ul>
@@ -220,9 +230,9 @@ defmodule GolfScoringWeb.Admin.SponsorsLive do
         type={type}
         required={key == :name}
         value={@sponsor && Map.fetch!(@sponsor, key)}
-        class={field_class()}
+        class="course-control"
       />
-      <button class={button_class()}>{if @sponsor, do: "Save changes", else: "Create sponsor"}</button>
+      <button class="course-secondary">{if @sponsor, do: "Save changes", else: "Create sponsor"}</button>
     </form>
     """
   end
@@ -249,12 +259,4 @@ defmodule GolfScoringWeb.Admin.SponsorsLive do
     </div>
     """
   end
-
-  defp field_class,
-    do:
-      "block min-h-11 w-full border border-base-content bg-base-100 px-3 py-2 text-base focus-visible:outline-2 focus-visible:outline-offset-2"
-
-  defp button_class,
-    do:
-      "min-h-11 border border-base-content px-4 py-2 text-sm font-semibold hover:bg-base-200 active:bg-base-300 disabled:cursor-wait focus-visible:outline-2 focus-visible:outline-offset-2"
 end

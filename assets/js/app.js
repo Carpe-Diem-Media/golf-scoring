@@ -92,3 +92,16 @@ document.addEventListener("click", event => {
 if (location.pathname === "/admin/sign-in") {
   window.addEventListener("pagehide", invalidateStandings, {once: true})
 }
+
+document.getElementById("copy-player-link")?.addEventListener("click", async () => {
+  const field = document.getElementById("player-link")
+  const status = document.getElementById("copy-link-status")
+  try {
+    await navigator.clipboard.writeText(field.value)
+    status.textContent = "Private link copied."
+  } catch {
+    field.focus()
+    field.select()
+    status.textContent = "Link selected. Use your device’s Copy command."
+  }
+})

@@ -60,6 +60,15 @@ defmodule GolfScoring.Sponsorship.Management do
         )
 
       %{
+        round_numbers:
+          Repo.all(
+            from r in Round,
+              where: r.event_id == ^event,
+              order_by: [r.inserted_at, r.id],
+              select: r.id
+          )
+          |> Enum.with_index(1)
+          |> Map.new(),
         sponsors: sponsors,
         placements: Enum.group_by(placements, & &1.sponsor_id),
         holes: holes,

@@ -11,10 +11,14 @@ defmodule GolfScoring.Scoring.Services.LoadStandardStandings do
   alias GolfScoring.Accounts.StaffUser
 
   alias GolfScoring.Competition.{
+    CompetitionSideMembership,
+    EntryNames,
     MysteryHoleRule,
     MysteryReveal,
+    Player,
     Round,
     RoundCompetition,
+    RoundEntry,
     ScoringTrack
   }
 
@@ -36,30 +40,44 @@ defmodule GolfScoring.Scoring.Services.LoadStandardStandings do
 
   @doc "Loads standings for staff with an active Event administration role."
   def run_for_staff(actor, event_id, round_id, scoring_track_id) do
-    with {:ok, board} <- standard_board_for_staff(actor, event_id, round_id, scoring_track_id),
-         do: {:ok, board.rows}
+    with {:ok, track} <- Ecto.UUID.dump(scoring_track_id),
+         {:ok, board} <- staff_read(actor, event_id, round_id, track) do
+      {:ok, board.rows}
+    else
+      :error -> {:error, :invalid_scope}
+      error -> error
+    end
   end
 
   def standard_board_for_staff(actor, event_id, round_id, scoring_track_id) do
     case Ecto.UUID.dump(scoring_track_id) do
-      {:ok, track} -> staff_read(actor, event_id, round_id, track)
+      {:ok, track} -> staff_read(actor, event_id, round_id, {:board, track})
       :error -> {:error, :invalid_scope}
     end
   end
 
   @doc "Loads both locked tracks for authorized staff from a single snapshot."
   def run_both_for_staff(actor, event_id, round_id) do
+    read_boards(actor, event_id, round_id, &{:ok, &1})
+  end
+
+  def leaderboard_snapshot_for_staff(actor, event_id, round_id) do
+    read_boards(actor, event_id, round_id, fn board ->
+      {:ok, %{board: board, side_labels: side_labels(event_id, round_id)}}
+    end)
+  end
+
+  defp read_boards(actor, event_id, round_id, render) do
     with_combined_snapshot(actor, event_id, round_id, fn
       {:ok, board, _sides} ->
         official? = Repo.get!(Round, round_id).state == :finalized
 
-        {:ok,
-         %{
-           standard: label_rows(board.standard, official?),
-           mystery: label_rows(board.mystery, official?),
-           pending_message: board.pending_message,
-           official?: official?
-         }}
+        render.(%{
+          standard: label_rows(board.standard, official?),
+          mystery: label_rows(board.mystery, official?),
+          pending_message: board.pending_message,
+          official?: official?
+        })
 
       error ->
         error
@@ -100,6 +118,27 @@ defmodule GolfScoring.Scoring.Services.LoadStandardStandings do
     else
       {:error, :not_found_or_forbidden}
     end
+  end
+
+  # Keep display names inside the authorized staff snapshot and out of scoring projections.
+  defp side_labels(event, round) do
+    Repo.all(
+      from m in CompetitionSideMembership,
+        join: e in RoundEntry,
+        on: e.id == m.round_entry_id and e.round_id == m.round_id,
+        join: p in Player,
+        on: p.id == e.player_id,
+        where: e.event_id == ^event and e.round_id == ^round,
+        order_by: [p.surname, p.first_name, e.id],
+        select: %{
+          id: e.id,
+          side: m.competition_side_id,
+          name: fragment("? || ' ' || ?", p.first_name, p.surname)
+        }
+    )
+    |> EntryNames.distinguish()
+    |> Enum.group_by(& &1.side, & &1.name)
+    |> Map.new(fn {side, names} -> {side, Enum.join(names, " & ")} end)
   end
 
   defp run_transaction(event_id, round_id, event, round, track) do
@@ -162,6 +201,12 @@ defmodule GolfScoring.Scoring.Services.LoadStandardStandings do
 
   defp projection(event_id, round_id, event, round, {:both, read}) do
     read.(combined(event_id, round_id, event, round, &LoadSideHolePoints.run_in_snapshot/3))
+  end
+
+  defp projection(event_id, round_id, event, round, {:board, track}) do
+    with {:ok, board} <- projection(event_id, round_id, event, round, track) do
+      {:ok, Map.put(board, :side_labels, side_labels(event_id, round_id))}
+    end
   end
 
   defp projection(event_id, round_id, event, round, track_id) do

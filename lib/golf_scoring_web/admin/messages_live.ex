@@ -210,20 +210,26 @@ defmodule GolfScoringWeb.Admin.MessagesLive do
         <div
           :if={@data}
           id="message-monitor"
-          class="max-w-3xl space-y-6 [overflow-wrap:anywhere] [&_.label]:text-base-content"
+          class="max-w-5xl space-y-6 [overflow-wrap:anywhere]"
         >
-          <p :if={@notice} role="status">{@notice}</p>
+          <p
+            :if={@notice}
+            role="status"
+            class="rounded-xl bg-fairway-soft p-4 font-medium text-fairway"
+          >
+            {@notice}
+          </p>
           <section
             :if={@data.notices != []}
             id="organiser-notices"
-            class="space-y-3 border-b border-base-300 pb-4"
+            class="space-y-3 border-b border-line pb-4"
           >
             <h2 class="text-xl font-semibold">Notices for you</h2>
             <p :for={{time, body} <- @data.notices}>
               <time class="block text-sm">{stamp(time)}</time>{body}
             </p>
           </section>
-          <section class="max-w-xl space-y-4">
+          <section class="course-panel max-w-2xl space-y-4">
             <h2 class="text-xl font-semibold">New in-app message</h2>
             <nav
               :if={length(@data.rounds) > 1}
@@ -233,11 +239,11 @@ defmodule GolfScoringWeb.Admin.MessagesLive do
               <.link
                 :for={r <- @data.rounds}
                 navigate={~p"/admin/events/#{@event}/messages?round_id=#{r}"}
-                class="underline"
+                class="course-secondary aria-[current=page]:bg-fairway-soft"
                 aria-current={if r == @round, do: "page"}
-              >Round {String.slice(r, 0, 8)}</.link>
+              >Round {@data.round_numbers[r]}</.link>
             </nav>
-            <p :if={@round}>Round {String.slice(@round, 0, 8)}</p>
+            <p :if={@round}>Round {@data.round_numbers[@round]}</p>
             <p>
               Progress messages reach each group at its own milestone. Organiser notices go to active event admins and competition managers.
             </p>
@@ -250,7 +256,7 @@ defmodule GolfScoringWeb.Admin.MessagesLive do
                 rows="3"
                 required
                 value={@draft["body"]}
-                class={field()}
+                class="course-control"
               />
               <.input
                 name="message[audience]"
@@ -261,7 +267,7 @@ defmodule GolfScoringWeb.Admin.MessagesLive do
                 prompt="Choose recipients"
                 options={options(@audiences)}
                 value={@draft["audience"]}
-                class={field()}
+                class="course-control"
               />
               <.input
                 name="message[trigger]"
@@ -272,7 +278,7 @@ defmodule GolfScoringWeb.Admin.MessagesLive do
                 prompt="Choose when to send"
                 options={options(@triggers)}
                 value={@draft["trigger"]}
-                class={field()}
+                class="course-control"
               />
               <.input
                 name="message[acknowledgement]"
@@ -281,21 +287,21 @@ defmodule GolfScoringWeb.Admin.MessagesLive do
                 type="select"
                 options={[{"None", "none"}, {"Optional", "optional"}, {"Required", "required"}]}
                 value={@draft["acknowledgement"] || "none"}
-                class={field()}
+                class="course-control"
               />
-              <button class={control()} phx-disable-with="Saving…">Save draft</button>
+              <button class="course-action" phx-disable-with="Saving…">Save draft</button>
             </form>
           </section>
-          <section id="messages" class="space-y-4 border-t border-base-300 pt-5">
+          <section id="messages" class="space-y-4 border-t border-line pt-5">
             <div class="flex flex-wrap items-center justify-between gap-3">
               <h2 class="text-xl font-semibold">Dispatch monitor</h2>
-              <button phx-click="refresh" class={control()}>Refresh status</button>
+              <button phx-click="refresh" class="course-secondary">Refresh status</button>
             </div>
             <p :if={@data.messages == []}>No messages yet.</p>
             <article
               :for={m <- @data.messages}
               id={"message-#{m.id}"}
-              class="space-y-3 border-t border-base-300 py-5"
+              class="course-panel space-y-3"
             >
               <h3 class="font-semibold whitespace-pre-wrap">{m.body}</h3>
               <p>
@@ -305,14 +311,14 @@ defmodule GolfScoringWeb.Admin.MessagesLive do
               <p>Channels: {Enum.map_join(m.channels, ", ", &channel/1)}</p>
               <p :if={m.acknowledgement != :none}>Player acknowledgement: {m.acknowledgement}</p>
               <p>Audience: {audience_label(m, @audiences)}</p>
-              <p :if={m.round_id}>Round {String.slice(m.round_id, 0, 8)}</p>
+              <p :if={m.round_id}>Round {@data.round_numbers[m.round_id]}</p>
               <p :if={m.scheduled_at}>Scheduled for {stamp(m.scheduled_at)}</p>
               <div class="flex flex-wrap items-end gap-3">
                 <button
                   :if={m.state == :draft and m.trigger != :scheduled_time}
                   phx-click="arm"
                   phx-value-message_id={m.id}
-                  class={control()}
+                  class="course-secondary"
                 >Arm message</button>
                 <form
                   :if={m.state == :draft and m.trigger == :scheduled_time}
@@ -327,27 +333,27 @@ defmodule GolfScoringWeb.Admin.MessagesLive do
                     value=""
                     label="Send at (UTC)"
                     required
-                    class={field()}
+                    class="course-control"
                   />
-                  <button class={control()}>Schedule</button>
+                  <button class="course-secondary">Schedule</button>
                 </form>
                 <button
                   :if={m.state == :armed and m.trigger == :manual}
                   phx-click="prepare"
                   phx-value-message_id={m.id}
-                  class={control()}
+                  class="course-secondary"
                 >Send now</button>
                 <button
                   :if={m.state in [:armed, :scheduled]}
                   phx-click="close"
                   phx-value-message_id={m.id}
-                  class={control()}
+                  class="course-secondary"
                 >Close</button>
                 <button
                   :if={m.state in [:armed, :scheduled, :draft]}
                   phx-click="cancel"
                   phx-value-message_id={m.id}
-                  class={control()}
+                  class="course-secondary"
                 >Cancel message</button>
               </div>
               <form
@@ -359,8 +365,8 @@ defmodule GolfScoringWeb.Admin.MessagesLive do
                 <input type="hidden" name="message_id" value={m.id} />
                 <input type="hidden" name="key" value={@sending.key} />
                 <p>Send to {audience_label(m, @audiences)} now?</p>
-                <button class={control()} phx-disable-with="Sending…">Confirm send</button>
-                <button type="button" phx-click="dismiss" class={control()}>Go back</button>
+                <button class="course-action" phx-disable-with="Sending…">Confirm send</button>
+                <button type="button" phx-click="dismiss" class="course-secondary">Go back</button>
               </form>
               <div :if={!Map.has_key?(@data.history, m.id)}>
                 <%= if blocked_at = @data.blocked[m.id] do %>
@@ -407,12 +413,4 @@ defmodule GolfScoringWeb.Admin.MessagesLive do
   defp channel(:whatsapp), do: "WhatsApp"
 
   defp stamp(at), do: Calendar.strftime(at, "%Y-%m-%d %H:%M:%S UTC")
-
-  defp field,
-    do:
-      "block w-full min-h-11 rounded border border-current bg-base-100 px-3 py-2 focus-visible:outline-2"
-
-  defp control,
-    do:
-      "min-h-11 cursor-pointer rounded border border-current px-4 py-2 font-semibold hover:bg-base-200 focus-visible:outline-2"
 end

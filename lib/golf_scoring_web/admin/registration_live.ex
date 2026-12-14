@@ -92,145 +92,156 @@ defmodule GolfScoringWeb.Admin.RegistrationLive do
         <section
           :if={@data}
           id="registration"
-          class="max-w-3xl space-y-5 [overflow-wrap:anywhere] [&_.label]:text-base-content"
+          class="max-w-5xl space-y-5 [overflow-wrap:anywhere]"
         >
-          <p :if={@notice} role="status">{@notice}</p>
+          <p
+            :if={@notice}
+            role="status"
+            class="rounded-xl bg-fairway-soft p-4 font-medium text-fairway"
+          >
+            {@notice}
+          </p>
           <p :if={!@data.portal_available?}>
             Player links are unavailable. Publish the event with a name, playing date and at least one non-cancelled round.
           </p>
-          <details :if={@data.add}>
+          <details :if={@data.add} class="course-panel" open>
             <summary class="cursor-pointer py-3 font-semibold focus-visible:outline-2">
               Add a player
             </summary>
-            <form
-              :if={@data.players != []}
-              id="add-existing"
-              phx-submit="add"
-              class="max-w-md space-y-3 pb-5"
-            >
-              <.input
-                name="player[player_id]"
-                id="event-player"
-                type="select"
-                label="Existing event player"
-                value=""
-                prompt="Choose a player"
-                options={@data.players}
-                required
-                class={field()}
-              />
-              <button class={control()}>Add to round</button>
-            </form>
-            <form id="add-player" phx-submit="add" class="max-w-md space-y-3">
-              <p>Create a new player only if they are new to this event.</p>
-              <.input
-                name="player[first_name]"
-                id="first-name"
-                label="First name"
-                value=""
-                required
-                class={field()}
-              />
-              <.input
-                name="player[surname]"
-                id="surname"
-                label="Surname"
-                value=""
-                required
-                class={field()}
-              />
-              <button class={control()} phx-disable-with="Adding…">Enter new player</button>
-            </form>
-          </details>
-          <form phx-change="search" phx-submit="search" id="find-player" class="max-w-md">
-            <.input
-              id="search-player"
-              name="search"
-              type="search"
-              label="Find a player"
-              value={@search}
-              phx-debounce="250"
-              class={field()}
-            />
-          </form>
-          <% rows = filter(@data.rows, @search) %>
-          <p :if={rows == []}>No matching players.</p>
-          <article
-            :for={row <- rows}
-            id={"entry-#{row.entry.id}"}
-            class="space-y-3 border-t border-base-300 pt-5"
-          >
-            <h2 class="text-lg font-semibold">{row.name}</h2>
-            <p>
-              {Phoenix.Naming.humanize(row.entry.registration_status)} · {row.start ||
-                "Start unassigned"}
-            </p>
-            <p>
-              {if row.tee, do: "#{row.tee} (#{row.rating})", else: "Tee unassigned"} · {if row.confirmed,
-                do: "Handicap confirmed",
-                else: "Handicap pending"}
-            </p>
-            <div
-              :if={
-                @data.desk and row.entry.registration_status in [:expected, :checked_in] and
-                  row.entry.participation_status == :not_started
-              }
-              class="flex flex-wrap gap-3"
-            >
-              <button
-                :if={row.entry.registration_status == :expected}
-                phx-click="check_in"
-                phx-value-id={row.entry.id}
-                class={control()}
-              >Check in</button>
-              <button
-                phx-click="no_show"
-                phx-value-id={row.entry.id}
-                data-confirm="Mark this player as a no-show?"
-                class={control()}
-              >Mark no-show</button>
-              <button
-                phx-click="withdraw"
-                phx-value-id={row.entry.id}
-                data-confirm="Withdraw this player before play?"
-                class={control()}
-              >Withdraw</button>
-            </div>
-            <div class="flex flex-wrap items-center gap-3">
-              <.form
-                :if={@data.portal_available? and (row.grant || @data.desk)}
-                for={%{}}
-                method="post"
-                action={~p"/admin/events/#{@event}/rounds/#{@round}/registration/access"}
-                id={"access-#{row.entry.id}"}
+            <div class="grid gap-5 md:grid-cols-2">
+              <form
+                :if={@data.players != []}
+                id="add-existing"
+                phx-submit="add"
+                class="max-w-md space-y-3 pb-5"
               >
-                <input type="hidden" name="entry" value={row.entry.id} />
-                <input type="hidden" name="grant" value={Registration.grant_version(row.grant)} />
-                <button
-                  class={control()}
-                  data-confirm={if row.grant, do: "Replace this player's link for the entire event?"}
-                >{if row.grant, do: "Reissue access link", else: "Issue access link"}</button>
-              </.form>
-              <button
-                :if={@data.manager && row.grant}
-                phx-click="revoke"
-                phx-value-id={row.entry.id}
-                class={control()}
-                data-confirm="Revoke this player's access to the entire event?"
-              >Revoke access</button>
+                <.input
+                  name="player[player_id]"
+                  id="event-player"
+                  type="select"
+                  label="Existing event player"
+                  value=""
+                  prompt="Choose a player"
+                  options={@data.players}
+                  required
+                  class="course-control"
+                />
+                <button class="course-secondary">Add to round</button>
+              </form>
+              <form id="add-player" phx-submit="add" class="max-w-md space-y-3">
+                <p>Create a new player only if they are new to this event.</p>
+                <.input
+                  name="player[first_name]"
+                  id="first-name"
+                  label="First name"
+                  value=""
+                  required
+                  class="course-control"
+                />
+                <.input
+                  name="player[surname]"
+                  id="surname"
+                  label="Surname"
+                  value=""
+                  required
+                  class="course-control"
+                />
+                <button class="course-action" phx-disable-with="Adding…">Enter new player</button>
+              </form>
             </div>
-          </article>
+          </details>
+          <div class="flex flex-wrap items-end justify-between gap-3">
+            <h2 class="text-xl font-semibold">Players ({length(@data.rows)})</h2>
+            <form phx-change="search" phx-submit="search" id="find-player" class="max-w-md">
+              <.input
+                id="search-player"
+                name="search"
+                type="search"
+                label="Find a player"
+                value={@search}
+                phx-debounce="250"
+                class="course-control"
+              />
+            </form>
+          </div>
+          <% rows = filter(@data.rows, @search) %>
+          <p :if={rows == []}>
+            {if @data.rows == [], do: "No players entered yet.", else: "No matching players."}
+          </p>
+          <div class="grid gap-4 xl:grid-cols-2">
+            <article
+              :for={row <- rows}
+              id={"entry-#{row.entry.id}"}
+              class="course-panel space-y-3"
+            >
+              <h2 class="text-lg font-semibold">
+                {row.name}
+              </h2>
+              <p>
+                {Phoenix.Naming.humanize(row.entry.registration_status)} · {row.start ||
+                  "Start unassigned"}
+              </p>
+              <p>
+                {if row.tee, do: "#{row.tee} (#{row.rating})", else: "Tee unassigned"} · {if row.confirmed,
+                  do: "Handicap confirmed",
+                  else: "Handicap pending"}
+              </p>
+              <div
+                :if={
+                  @data.desk and row.entry.registration_status in [:expected, :checked_in] and
+                    row.entry.participation_status == :not_started
+                }
+                class="flex flex-wrap gap-3"
+              >
+                <button
+                  :if={row.entry.registration_status == :expected}
+                  phx-click="check_in"
+                  phx-value-id={row.entry.id}
+                  class="course-action"
+                >Check in</button>
+                <button
+                  phx-click="no_show"
+                  phx-value-id={row.entry.id}
+                  data-confirm="Mark this player as a no-show?"
+                  class="course-secondary"
+                >Mark no-show</button>
+                <button
+                  phx-click="withdraw"
+                  phx-value-id={row.entry.id}
+                  data-confirm="Withdraw this player before play?"
+                  class="course-secondary"
+                >Withdraw</button>
+              </div>
+              <div class="flex flex-wrap items-center gap-3">
+                <.form
+                  :if={@data.portal_available? and (row.grant || @data.desk)}
+                  for={%{}}
+                  method="post"
+                  action={~p"/admin/events/#{@event}/rounds/#{@round}/registration/access"}
+                  id={"access-#{row.entry.id}"}
+                >
+                  <input type="hidden" name="entry" value={row.entry.id} />
+                  <input type="hidden" name="grant" value={Registration.grant_version(row.grant)} />
+                  <button
+                    class="course-secondary"
+                    data-confirm={
+                      if row.grant, do: "Replace this player's link for the entire event?"
+                    }
+                  >{if row.grant, do: "Reissue access link", else: "Issue access link"}</button>
+                </.form>
+                <button
+                  :if={@data.manager && row.grant}
+                  phx-click="revoke"
+                  phx-value-id={row.entry.id}
+                  class="course-secondary"
+                  data-confirm="Revoke this player's access to the entire event?"
+                >Revoke access</button>
+              </div>
+            </article>
+          </div>
         </section>
       </AppShell.staff>
     </Layouts.app>
     """
   end
-
-  defp field,
-    do:
-      "block w-full min-h-11 rounded border border-current bg-base-100 px-3 focus-visible:outline-2"
-
-  defp control,
-    do:
-      "min-h-11 cursor-pointer rounded border border-current px-4 py-2 font-semibold hover:bg-base-200 focus-visible:outline-2"
 end

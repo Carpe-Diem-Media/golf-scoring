@@ -108,12 +108,18 @@ defmodule GolfScoringWeb.Admin.StaffLive do
         <p :if={@rows == []} id="staff-unavailable" role="alert">Staff management is unavailable.</p>
         <div
           :if={@rows != []}
-          class="max-w-3xl space-y-5 [overflow-wrap:anywhere] [&_.label]:text-base-content"
+          class="max-w-5xl space-y-5 [overflow-wrap:anywhere]"
         >
-          <p :if={@notice} role="status">{@notice}</p>
+          <p
+            :if={@notice}
+            role="status"
+            class="rounded-xl bg-fairway-soft p-4 font-medium text-fairway"
+          >
+            {@notice}
+          </p>
           <section :if={@live_action == :accounts} id="global-staff">
             <p>System admins manage accounts. Event access requires a separate role.</p>
-            <details class="my-4" open={Phoenix.Flash.get(@flash, :error) != nil}>
+            <details class="course-panel my-4" open={Phoenix.Flash.get(@flash, :error) != nil}>
               <summary class="min-h-11 cursor-pointer py-2 font-semibold focus-visible:outline-2">
                 Add staff account
               </summary>
@@ -132,7 +138,7 @@ defmodule GolfScoringWeb.Admin.StaffLive do
                   type="email"
                   value=""
                   required
-                  class={field()}
+                  class="course-control"
                 />
                 <.input
                   name="staff[password]"
@@ -143,7 +149,7 @@ defmodule GolfScoringWeb.Admin.StaffLive do
                   minlength="15"
                   value=""
                   required
-                  class={field()}
+                  class="course-control"
                 />
                 <.input
                   name="staff[password_confirmation]"
@@ -154,13 +160,13 @@ defmodule GolfScoringWeb.Admin.StaffLive do
                   minlength="15"
                   value=""
                   required
-                  class={field()}
+                  class="course-control"
                 />
-                <button class={control()}>Create account</button>
+                <button class="course-action">Create account</button>
               </.form>
             </details>
-            <ul class="divide-y divide-base-300 border-y border-base-300">
-              <li :for={u <- @rows} id={"account-#{u.id}"} class="space-y-2 py-4">
+            <ul class="divide-y divide-line border-y border-line">
+              <li :for={u <- @rows} id={"account-#{u.id}"} class="space-y-3 py-5">
                 <h2 class="staff-email font-semibold">{to_string(u.email)}</h2>
                 <p>{Phoenix.Naming.humanize(u.status)}{if u.system_admin, do: " (system admin)"}</p>
                 <div class="flex flex-wrap gap-2">
@@ -189,7 +195,12 @@ defmodule GolfScoringWeb.Admin.StaffLive do
             </ul>
           </section>
           <section :if={@live_action == :roles} id="event-staff">
-            <form method="post" id="assign-role" phx-submit="assign_role" class="max-w-md">
+            <form
+              method="post"
+              id="assign-role"
+              phx-submit="assign_role"
+              class="course-panel max-w-xl space-y-3"
+            >
               <.input
                 id="role-email"
                 name="email"
@@ -197,7 +208,7 @@ defmodule GolfScoringWeb.Admin.StaffLive do
                 type="email"
                 value=""
                 required
-                class={field()}
+                class="course-control"
               />
               <.input
                 id="role"
@@ -208,11 +219,11 @@ defmodule GolfScoringWeb.Admin.StaffLive do
                 options={@roles}
                 value=""
                 required
-                class={field()}
+                class="course-control"
               />
-              <button class={control()}>Assign role</button>
+              <button class="course-action">Assign role</button>
             </form>
-            <ul class="mt-6 divide-y divide-base-300 border-y border-base-300">
+            <ul class="mt-6 divide-y divide-line border-y border-line">
               <li
                 :for={row <- @rows}
                 id={"assignment-#{row.assignment.id}"}
@@ -226,7 +237,7 @@ defmodule GolfScoringWeb.Admin.StaffLive do
                   phx-click="revoke_role"
                   phx-value-id={row.assignment.id}
                   data-confirm={"Remove the #{Phoenix.Naming.humanize(row.assignment.role)} role from #{row.email}?"}
-                  class={control()}
+                  class="course-secondary"
                 >Remove role</button>
               </li>
             </ul>
@@ -243,16 +254,8 @@ defmodule GolfScoringWeb.Admin.StaffLive do
       phx-click={@event}
       phx-value-id={@user.id}
       data-confirm={"#{@label} for #{@user.email}?"}
-      class={control()}
+      class="course-secondary"
     >{@label}</button>
     """
   end
-
-  defp control,
-    do:
-      "min-h-11 border border-base-content px-4 py-2 text-sm font-semibold hover:bg-base-200 active:bg-base-300 disabled:cursor-wait focus-visible:outline-2 focus-visible:outline-offset-2"
-
-  defp field,
-    do:
-      "block min-h-11 w-full border border-base-content bg-base-100 px-3 py-2 text-base focus-visible:outline-2 focus-visible:outline-offset-2"
 end

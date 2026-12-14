@@ -157,7 +157,7 @@ defmodule GolfScoringWeb.Admin.FinalizationLive do
             type="button"
             phx-click="refresh"
             phx-disable-with="Checking…"
-            class="min-h-11 border border-base-content px-4 text-sm font-semibold hover:bg-base-200 active:bg-base-300 disabled:cursor-wait disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2"
+            class="course-secondary"
           >Refresh</button>
         </:page_actions>
         <p :if={@state == :loading} role="status">Checking results…</p>
@@ -168,7 +168,7 @@ defmodule GolfScoringWeb.Admin.FinalizationLive do
           aria-labelledby="publication"
           class="min-w-0 space-y-6"
         >
-          <div class="flex flex-wrap items-center justify-between gap-4 border-y border-base-300 py-5">
+          <div class="flex flex-wrap items-center justify-between gap-4 course-panel">
             <div>
               <h2 id="publication" class="text-2xl font-semibold">{heading(@report)}</h2>
               <p :if={@report.round.state not in [:finalized, :cancelled]} class="mt-1 text-sm">
@@ -191,7 +191,7 @@ defmodule GolfScoringWeb.Admin.FinalizationLive do
               for={to_form(%{"reason" => ""}, as: :round)}
               id="reopen-round"
               phx-submit="reopen"
-              class="max-w-xl space-y-4 [&_.label]:text-base-content [&_.label]:text-sm"
+              class="max-w-xl space-y-4 [&_.label]:text-sm"
             >
               <h3 class="text-lg font-semibold">Reopen for review</h3>
               <p>Reopening withdraws official results. Scoring stays closed.</p>
@@ -203,17 +203,17 @@ defmodule GolfScoringWeb.Admin.FinalizationLive do
                 label="Reason for reopening"
                 required
                 rows="3"
-                class="block w-full border border-base-content bg-base-100 p-3 text-base focus-visible:outline-2 focus-visible:outline-offset-2"
+                class="course-control"
               />
               <button
                 type="submit"
                 phx-disable-with="Reopening…"
-                class="min-h-11 border border-base-content px-5 font-semibold hover:bg-base-200 active:bg-base-300 disabled:cursor-wait disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2"
+                class="course-secondary"
               >Reopen round</button>
             </.form>
           <% else %>
             <div :if={@report.round.state != :cancelled} class="space-y-5">
-              <div :if={@report.details != []} id="blockers" class="divide-y divide-base-300">
+              <div :if={@report.details != []} id="blockers" class="course-panel divide-y divide-line">
                 <div
                   :for={{kind, items} <- Enum.sort(Enum.group_by(@report.details, &elem(&1, 0)))}
                   id={"blocker-#{kind}"}
@@ -234,7 +234,7 @@ defmodule GolfScoringWeb.Admin.FinalizationLive do
                     <summary class="cursor-pointer py-3 text-sm underline underline-offset-4 focus-visible:outline-2">
                       Details ({length(items)})
                     </summary>
-                    <ul class="divide-y divide-base-300">
+                    <ul class="divide-y divide-line">
                       <li
                         :for={{_, name, result} <- Enum.sort_by(items, &elem(&1, 1))}
                         class="flex flex-wrap items-center justify-between gap-2 py-2 text-sm"
@@ -249,7 +249,7 @@ defmodule GolfScoringWeb.Admin.FinalizationLive do
                             if result.state == :ready_to_finalize, do: "finalize", else: "ready"
                           }
                           phx-disable-with="Checking…"
-                          class="min-h-11 border border-base-content px-4 hover:bg-base-200 active:bg-base-300 disabled:cursor-wait disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2"
+                          class="course-secondary"
                         >
                           {if result.state == :ready_to_finalize,
                             do: "Finalize side",
@@ -267,7 +267,7 @@ defmodule GolfScoringWeb.Admin.FinalizationLive do
                 phx-click="close"
                 data-confirm="Stop new score submissions for this round?"
                 phx-disable-with="Closing…"
-                class="min-h-11 border border-base-content px-5 font-semibold hover:bg-base-200 active:bg-base-300 disabled:cursor-wait disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2"
+                class="course-secondary"
               >Close scoring</button>
               <button
                 :if={@report.ready? && @report.admin?}
@@ -276,7 +276,7 @@ defmodule GolfScoringWeb.Admin.FinalizationLive do
                 phx-click="finalize"
                 data-confirm="Publish both leaderboards as official?"
                 phx-disable-with="Finalizing…"
-                class="min-h-11 bg-base-content px-5 font-semibold text-base-100 hover:opacity-90 active:opacity-80 disabled:cursor-wait disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2"
+                class="course-action"
               >Finalize round</button>
               <p :if={@report.ready? && !@report.admin?}>An Event Admin can publish the results.</p>
             </div>

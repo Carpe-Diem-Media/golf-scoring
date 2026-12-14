@@ -84,7 +84,7 @@ defmodule GolfScoringWeb.Admin.StandardStandingsLive do
               type="button"
               phx-click="refresh"
               phx-disable-with="Refreshing…"
-              class="min-h-11 rounded-lg border border-base-content px-4 py-2 text-sm font-semibold hover:bg-base-200 active:bg-base-300 disabled:cursor-wait disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-base-content"
+              class="course-secondary"
             >Refresh</button>
           </div>
           <p :if={@state == :loading} id="standings-loading" role="status">Loading standings...</p>
@@ -98,6 +98,7 @@ defmodule GolfScoringWeb.Admin.StandardStandingsLive do
             :if={@state == :ready}
             id="standings"
             caption={"#{Components.publication(@board)} Standard standings"}
+            side_labels={@board.side_labels}
             rows={@board.rows}
           />
         </section>

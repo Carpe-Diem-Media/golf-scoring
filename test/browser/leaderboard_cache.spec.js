@@ -16,7 +16,9 @@ test("staff standings survive disconnect only until expiry and need a new read",
   await expect(page.locator("#mystery-pending")).toBeVisible()
   const stamp = await snapshot.getAttribute("data-snapshot-at")
   const rows = await snapshot.innerText()
-  const side = (await page.locator("#standard-standings tbody th").first().innerText()).match(/[0-9a-f-]{36}/i)[0]
+  const side = await page.locator("#standard-standings tbody tr").first().getAttribute("data-side-id")
+  expect(side).toMatch(/^[0-9a-f-]{36}$/i)
+  expect(rows).not.toContain(side)
   expect(await snapshot.innerHTML()).not.toContain(fixture.rule_id)
   await context.setOffline(true)
   await expect(status).toContainText("Not current. Last updated")

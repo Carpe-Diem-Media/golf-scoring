@@ -50,7 +50,10 @@ defmodule GolfScoringWeb.Admin.RegistrationAccessHTML do
   def show(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={%{staff: @conn.assigns.current_staff_user}}>
-      <main id="access-result" class="mx-auto max-w-xl space-y-5 px-4 py-10 [overflow-wrap:anywhere]">
+      <main
+        id="access-result"
+        class="course-panel mx-auto my-10 max-w-xl space-y-5 [overflow-wrap:anywhere]"
+      >
         <h1 class="text-2xl font-semibold">Player access for {@player}</h1>
         <p>
           Copy this private link now. It appears only on this page. Share it only with this player.
@@ -62,9 +65,13 @@ defmodule GolfScoringWeb.Admin.RegistrationAccessHTML do
           label="Event access link"
           readonly
           value={@link}
-          class="block w-full min-h-11 rounded border border-current bg-base-100 px-3 focus-visible:outline-2"
+          class="course-control"
         />
-        <.link href={@path} class="inline-block py-3 underline focus-visible:outline-2">Return to registration</.link>
+        <div class="flex flex-wrap items-center gap-3">
+          <button type="button" id="copy-player-link" class="course-action">Copy private link</button>
+          <.link href={@path} class="course-secondary">Return to registration</.link>
+        </div>
+        <p id="copy-link-status" role="status"></p>
       </main>
     </Layouts.app>
     """

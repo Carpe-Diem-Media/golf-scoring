@@ -369,7 +369,9 @@ defmodule GolfScoringWeb.Admin.ScoreQueriesLive do
         <section :if={@available?} id="score-query-review" class="space-y-5">
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div id="query-blockers">
-              <p role="status" class="text-lg font-semibold">{blocker_summary(@blocker_count)}</p>
+              <p role="status" class="text-lg font-semibold text-fairway">
+                {blocker_summary(@blocker_count)}
+              </p>
               <.link
                 navigate={~p"/admin/events/#{@event_id}/rounds/#{@round_id}/finalization"}
                 class="inline-flex min-h-11 items-center underline underline-offset-4 focus-visible:outline-2"
@@ -381,7 +383,7 @@ defmodule GolfScoringWeb.Admin.ScoreQueriesLive do
                 id="toggle-query-blockers"
                 type="button"
                 phx-click="toggle_blockers"
-                class="min-h-11 border border-base-content px-4 py-2 text-sm font-semibold hover:bg-base-200 active:bg-base-300 disabled:cursor-wait focus-visible:outline-2 focus-visible:outline-offset-2"
+                class="course-secondary"
               >
                 {if @blockers_only, do: "Show all queries", else: "Show blockers only"}
               </button>
@@ -389,14 +391,14 @@ defmodule GolfScoringWeb.Admin.ScoreQueriesLive do
                 type="button"
                 id="refresh-queries"
                 phx-click="refresh"
-                class="min-h-11 border border-base-content px-4 py-2 text-sm font-semibold hover:bg-base-200 active:bg-base-300 disabled:cursor-wait focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-base-content"
+                class="course-secondary"
               >Refresh</button>
             </div>
           </div>
           <section
             :if={!@selection}
             aria-labelledby="new-query-heading"
-            class="space-y-3 border-y border-base-300 py-4 [&_.label]:text-base-content"
+            class="course-panel space-y-3"
           >
             <h2 id="new-query-heading" class="font-semibold">Open a score query</h2>
             <.form
@@ -414,12 +416,12 @@ defmodule GolfScoringWeb.Admin.ScoreQueriesLive do
                 label="Hole number"
                 min="1"
                 required
-                class="w-full max-w-44 rounded-lg border border-base-content bg-base-100 px-3 py-2 focus-visible:outline-2 focus-visible:outline-offset-2"
+                class="course-control"
               />
               <button
                 type="submit"
                 phx-disable-with="Finding scores…"
-                class="min-h-11 rounded-lg border border-base-content px-4 py-2 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2"
+                class="course-secondary"
               >Find scores</button>
             </.form>
             <.form :if={@lookup} for={%{}} id="open-query" phx-submit="open_query" class="space-y-3">
@@ -448,12 +450,12 @@ defmodule GolfScoringWeb.Admin.ScoreQueriesLive do
                 type="textarea"
                 label="Query reason"
                 required
-                class="w-full rounded-lg border border-base-content bg-base-100 px-3 py-2 focus-visible:outline-2 focus-visible:outline-offset-2"
+                class="course-control"
               />
               <button
                 type="submit"
                 phx-disable-with="Opening…"
-                class="min-h-11 rounded-lg border border-base-content px-4 py-2 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2"
+                class="course-secondary"
               >Open query</button>
               <button
                 type="button"
@@ -466,7 +468,7 @@ defmodule GolfScoringWeb.Admin.ScoreQueriesLive do
           <section
             :if={@selection}
             aria-labelledby="decision-heading"
-            class="space-y-3 border border-base-300 p-4 [overflow-wrap:anywhere] [&_.label]:text-base-content"
+            class="course-panel space-y-3 [overflow-wrap:anywhere]"
           >
             <h2 id="decision-heading" class="font-semibold">
               Confirm {decision_label(@selection.decision)}
@@ -488,24 +490,24 @@ defmodule GolfScoringWeb.Admin.ScoreQueriesLive do
                 type="text"
                 inputmode="numeric"
                 label="Corrected gross strokes"
-                class="w-full rounded-lg border border-base-content bg-base-100 px-3 py-2 text-base-content focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-base-content"
+                class="course-control"
                 required
               />
               <.input
                 field={@reason_form[:reason]}
                 type="textarea"
                 label="Decision reason"
-                class="w-full rounded-lg border border-base-content bg-base-100 px-3 py-2 text-base-content focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-base-content"
+                class="course-control"
                 required
               />
               <button
                 type="submit"
-                class="min-h-11 rounded-lg border border-base-content px-4 py-2 font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-base-content"
+                class="course-secondary"
               >Confirm decision</button>
               <button
                 type="button"
                 phx-click="cancel_decision"
-                class="min-h-11 rounded-lg border border-base-content px-4 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-base-content"
+                class="course-secondary"
               >Cancel</button>
             </.form>
           </section>
@@ -517,12 +519,12 @@ defmodule GolfScoringWeb.Admin.ScoreQueriesLive do
           <ul
             id="score-queries"
             phx-update="stream"
-            class="divide-y divide-base-300 border-y border-base-300"
+            class="space-y-4"
           >
             <li
               :for={{dom_id, query} <- @streams.queries}
               id={dom_id}
-              class="space-y-2 py-4 [overflow-wrap:anywhere]"
+              class="course-panel space-y-2 [overflow-wrap:anywhere]"
             >
               <div class="flex flex-wrap justify-between gap-2">
                 <h2 class="font-semibold">{query.player_name} · Hole {query.display_hole_number}</h2>
@@ -548,7 +550,7 @@ defmodule GolfScoringWeb.Admin.ScoreQueriesLive do
                   phx-value-id={query.id}
                   phx-value-decision="resolve"
                   aria-label={"Resolve without score change for #{query.player_name}, hole #{query.display_hole_number}"}
-                  class="min-h-11 rounded-lg border border-base-content px-4 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-base-content"
+                  class="course-secondary"
                 >Resolve without score change</button>
                 <button
                   :if={query.current_outcome == :holed_out}
@@ -557,7 +559,7 @@ defmodule GolfScoringWeb.Admin.ScoreQueriesLive do
                   phx-value-id={query.id}
                   phx-value-decision="correct"
                   aria-label={"Resolve with score correction for #{query.player_name}, hole #{query.display_hole_number}"}
-                  class="min-h-11 rounded-lg border border-base-content px-4 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-base-content"
+                  class="course-secondary"
                 >Resolve with score correction</button>
                 <button
                   type="button"
@@ -565,7 +567,7 @@ defmodule GolfScoringWeb.Admin.ScoreQueriesLive do
                   phx-value-id={query.id}
                   phx-value-decision="dismiss"
                   aria-label={"Dismiss query for #{query.player_name}, hole #{query.display_hole_number}"}
-                  class="min-h-11 rounded-lg border border-base-content px-4 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-base-content"
+                  class="course-secondary"
                 >Dismiss</button>
               </div>
               <div :if={query.status in [:resolved, :dismissed]}>
@@ -588,7 +590,7 @@ defmodule GolfScoringWeb.Admin.ScoreQueriesLive do
             type="button"
             id="load-more-queries"
             phx-click="load_more"
-            class="min-h-11 border border-base-content px-4 py-2 text-sm font-semibold hover:bg-base-200 active:bg-base-300 disabled:cursor-wait focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-base-content"
+            class="course-secondary"
           >Load more</button>
         </section>
       </AppShell.staff>

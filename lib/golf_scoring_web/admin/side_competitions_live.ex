@@ -142,10 +142,6 @@ defmodule GolfScoringWeb.Admin.SideCompetitionsLive do
     end
   end
 
-  defp field_class,
-    do:
-      "block w-full min-w-0 min-h-11 border border-base-content bg-base-100 px-3 py-2 text-base focus-visible:outline-2 focus-visible:outline-offset-2"
-
   defp action(assigns) do
     ~H"""
     <button
@@ -155,13 +151,7 @@ defmodule GolfScoringWeb.Admin.SideCompetitionsLive do
       phx-value-version={assigns[:version]}
       data-confirm={assigns[:confirm]}
       phx-disable-with="Saving…"
-      class={[
-        "min-h-11 border border-base-content px-4 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 active:opacity-75 disabled:opacity-60 disabled:cursor-wait",
-        if(assigns[:primary],
-          do: "bg-base-content text-base-100 hover:opacity-90",
-          else: "hover:bg-base-200"
-        )
-      ]}
+      class={if assigns[:primary], do: "course-action", else: "course-secondary"}
     >
       {render_slot(@inner_block)}
     </button>
@@ -188,9 +178,9 @@ defmodule GolfScoringWeb.Admin.SideCompetitionsLive do
           :if={@report}
           id="prizes"
           aria-labelledby="readiness"
-          class="min-w-0 space-y-6 [&_.label]:whitespace-normal [overflow-wrap:anywhere] [&_.label]:text-base-content [&_.label]:text-sm"
+          class="min-w-0 space-y-6 [&_.label]:whitespace-normal [overflow-wrap:anywhere] [&_.label]:text-sm"
         >
-          <div class="space-y-2 border-y border-base-300 py-5">
+          <div class="space-y-2 course-panel">
             <h2 id="readiness" class="text-2xl font-semibold" aria-live="polite">
               {if @report.ready?, do: "Ready for prizegiving", else: "Prizegiving on hold"}
             </h2>
@@ -224,7 +214,7 @@ defmodule GolfScoringWeb.Admin.SideCompetitionsLive do
           <p :if={@message} role="status">{@message}</p>
           <.setup :if={@report.state in [:draft, :ready]} report={@report} />
           <p :if={@report.boards == []}>No side challenges configured.</p>
-          <div class="divide-y divide-base-300">
+          <div class="space-y-4">
             <.challenge
               :for={board <- @report.boards}
               board={board}
@@ -257,7 +247,7 @@ defmodule GolfScoringWeb.Admin.SideCompetitionsLive do
           label="Challenge"
           value="closest_to_pin"
           options={[{"Closest to pin", "closest_to_pin"}, {"Longest drive", "longest_drive"}]}
-          class={field_class()}
+          class="course-control"
         />
         <fieldset>
           <legend>Target holes</legend>
@@ -280,7 +270,7 @@ defmodule GolfScoringWeb.Admin.SideCompetitionsLive do
           value=""
           prompt="All players"
           options={@report.categories}
-          class={field_class()}
+          class="course-control"
         />
         <.input
           type="select"
@@ -293,7 +283,7 @@ defmodule GolfScoringWeb.Admin.SideCompetitionsLive do
             {"Live", "live"},
             {"Reveal after round", "reveal_after_round"}
           ]}
-          class={field_class()}
+          class="course-control"
         />
         <.input
           :for={
@@ -307,7 +297,7 @@ defmodule GolfScoringWeb.Admin.SideCompetitionsLive do
           name={"challenge[#{key}]"}
           value=""
           label={label}
-          class={field_class()}
+          class="course-control"
         />
         <.input
           type="checkbox"
@@ -325,7 +315,7 @@ defmodule GolfScoringWeb.Admin.SideCompetitionsLive do
 
   defp challenge(assigns) do
     ~H"""
-    <article id={"board-#{@board.id}"} class="space-y-3 py-5">
+    <article id={"board-#{@board.id}"} class="course-panel space-y-3">
       <h3 class="text-lg font-semibold">{title(@board, @report)}</h3>
       <p>
         {if @board.prizegiving_required, do: "Required", else: "Optional"} · {String.capitalize(
@@ -436,7 +426,7 @@ defmodule GolfScoringWeb.Admin.SideCompetitionsLive do
             options={@report.players}
             prompt="Choose a player"
             required
-            class={field_class()}
+            class="course-control"
           />
           <.input
             type="select"
@@ -446,7 +436,7 @@ defmodule GolfScoringWeb.Admin.SideCompetitionsLive do
             value={@result && @result.runner_up_id}
             options={@report.players}
             prompt="None"
-            class={field_class()}
+            class="course-control"
           />
           <.input
             type="number"
@@ -455,14 +445,14 @@ defmodule GolfScoringWeb.Admin.SideCompetitionsLive do
             label="Distance in mm (optional)"
             value={@result && @result.distance_mm}
             min="0"
-            class={field_class()}
+            class="course-control"
           />
           <.input
             id={"notes-#{@board.id}"}
             name="result[notes]"
             label="Notes (optional)"
             value={@result && @result.notes}
-            class={field_class()}
+            class="course-control"
           />
           <.action primary>Save draft</.action>
         </.form>
