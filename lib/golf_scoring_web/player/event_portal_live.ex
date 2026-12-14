@@ -67,38 +67,36 @@ defmodule GolfScoringWeb.Player.EventPortalLive do
         flash={@flash}
         page_title={@page_title}
         current_path={@current_path}
+        scorecard_path={@scorecard_path}
       >
-        <section id="player-home" class="space-y-10">
-          <div class="space-y-2">
-            <h2 class="text-xl font-semibold tracking-tight">Welcome</h2>
-            <p class="text-sm text-base-content/80">
-              Your player access is active. Live scoring and results will appear here when the event
-              opens them for you.
+        <section id="player-home" class="space-y-6">
+          <section id="player-scorecard" class="rounded-2xl bg-fairway-soft p-5 text-fairway">
+            <p class="text-sm font-medium">Your player access is active</p>
+            <h2 class="mt-1 text-2xl font-semibold tracking-tight">
+              {if @scorecard_path, do: "Group scorecard", else: "Your event"}
+            </h2>
+            <.link
+              :if={@scorecard_path}
+              id="player-scorecard-link"
+              navigate={@scorecard_path}
+              class="course-action mt-4 flex w-full items-center justify-between gap-3"
+            >
+              Open group scorecard <.icon name="hero-arrow-right" class="size-5" />
+            </.link>
+            <p :if={@rounds == []} class="mt-2">Your rounds will appear here once assigned.</p>
+            <p :if={!@scorecard_path && @rounds != []} class="mt-2 text-sm">
+              Only the active group scorer can enter scores while scoring is open.
             </p>
-          </div>
-
-          <dl
-            :if={@rounds == []}
-            class="divide-y divide-base-300 rounded-xl border border-base-300 bg-base-100"
-          >
-            <div class="grid gap-1 px-4 py-3">
-              <dt class="text-sm text-base-content/70">Event</dt>
-              <dd class="text-base font-medium">Your assigned event</dd>
-            </div>
-            <div class="grid gap-1 px-4 py-3">
-              <dt class="text-sm text-base-content/70">Status</dt>
-              <dd class="text-base font-medium">Access confirmed</dd>
-            </div>
-          </dl>
+          </section>
 
           <section :if={@rounds != []} id="round-details" class="space-y-5 [overflow-wrap:anywhere]">
             <h2 class="text-xl font-semibold">Your rounds</h2>
-            <article :for={row <- @rounds} class="space-y-3 border-t border-base-300 pt-4">
+            <article :for={row <- @rounds} class="course-panel space-y-3">
               <PreRoundConfirmationLive.facts row={row} />
               <.link
                 :if={row.editable}
                 navigate={~p"/player/rounds/#{row.round}/confirm"}
-                class="inline-block py-3 font-semibold underline focus-visible:outline-2"
+                class="course-secondary block text-center"
               >Confirm or correct Handicap Index</.link>
               <.link
                 :if={row.verification_group}
@@ -106,7 +104,7 @@ defmodule GolfScoringWeb.Player.EventPortalLive do
                 href={
                   ~p"/player/events/#{@current_player_access_grant.event_id}/rounds/#{row.round}/groups/#{row.verification_group}/verify"
                 }
-                class="inline-block min-h-11 py-3 font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
+                class="course-secondary block text-center"
               >
                 {if row.verification_role == :primary_scorer,
                   do: "Verify the designated verifier’s score",
@@ -115,36 +113,15 @@ defmodule GolfScoringWeb.Player.EventPortalLive do
             </article>
           </section>
 
-          <section
-            id="player-scorecard"
-            class="rounded-xl border border-dashed border-base-300 bg-base-200/30 px-4 py-5"
-          >
-            <h3 class="text-base font-semibold">Scorecard</h3>
-            <p :if={@scorecard_path} class="mt-2 text-sm text-base-content/80">
-              Your group is ready for online scoring.
-            </p>
-            <.link
-              :if={@scorecard_path}
-              id="player-scorecard-link"
-              navigate={@scorecard_path}
-              class="mt-4 inline-flex min-h-11 items-center justify-center rounded-lg bg-primary px-4 text-sm font-semibold text-base-content shadow-sm transition hover:brightness-95 active:scale-[0.99] active:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-base-content motion-reduce:transform-none"
-            >
-              Open group scorecard
-            </.link>
-            <p :if={!@scorecard_path} class="mt-2 text-sm text-base-content/80">
-              Your scorecard will appear here when you are the active scorer for your group and scoring is open.
-            </p>
-          </section>
-
           <MessageComponents.inbox messages={@messages} error={@message_error} />
 
           <section
             id="player-future-leaderboard"
-            class="rounded-xl border border-dashed border-base-300 bg-base-200/30 px-4 py-5"
+            class="border-t border-line pt-4"
           >
             <h3 class="text-base font-semibold">Leaderboard and results</h3>
             <p class="mt-2 text-sm text-base-content/80">
-              Results will be published here when the event makes them available.
+              Ask event staff for official results.
             </p>
           </section>
         </section>

@@ -309,8 +309,15 @@ async function playGroup(start, offset) {
     }
     for (let i = offset; i < offset + 4; i++) {
       const row = page.locator("[data-scorecard-entry-id]").filter({ hasText: players[i] + " Pilot" });
-      await row.getByLabel("Outcome").selectOption("holed_out");
-      await row.getByLabel("Gross strokes").fill(String(strokes(i, hole)));
+      const score = strokes(i, hole);
+      if (step <= 2) {
+        await row.locator(`[data-gross="${score}"]`).click();
+        await expect(row.getByLabel("Outcome")).toHaveValue("holed_out");
+        await expect(row.getByLabel("Gross strokes")).toHaveValue(String(score));
+      } else {
+        await row.getByLabel("Outcome").selectOption("holed_out");
+        await row.getByLabel("Gross strokes").fill(String(score));
+      }
     }
     await page.locator("#submit-group-hole").click();
     if (offline) {

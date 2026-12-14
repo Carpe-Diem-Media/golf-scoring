@@ -227,3 +227,20 @@ body {
 #staff-shell-main .course-panel > :is(h2, h3) { letter-spacing: -0.02em; }
 #staff-shell-main form:not(.flex, .grid) > .fieldset + :is(.fieldset, button) { margin-top: 0.75rem; }
 #staff-shell-main .fieldset .label { display: flex; white-space: normal; margin-bottom: 0.25rem; }
+
+#player-shell-main :is(input, select, button, summary, a, #current-hole) {
+  scroll-margin-block: 6rem calc(6rem + env(safe-area-inset-bottom));
+}
+#player-shell-main .fieldset { min-width: 0; margin: 0; padding: 0; }
+#player-shell-main .fieldset label { display: block; }
+#player-shell-main .fieldset .label {
+  color: inherit;
+  white-space: normal;
+  font-size: 0.875rem;
+  margin-bottom: 0.25rem;
+}
+#player-shell-main .course-action, #player-shell-main .course-control {
+  min-height: 3rem;
+  font-size: 1rem;
+}
+#player-shell-main .course-action { border: 1px solid var(--color-fairway); }

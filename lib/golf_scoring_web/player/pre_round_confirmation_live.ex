@@ -67,13 +67,13 @@ defmodule GolfScoringWeb.Player.PreRoundConfirmationLive do
               step="0.1"
               value={to_string(@row.index)}
               required
-              class="block w-full min-h-11 rounded border border-current bg-base-100 px-3 focus-visible:outline-2"
+              class="course-control"
             />
             <p>
               Check or correct your index before play. If you have no official index or your tee is wrong, ask registration for help.
             </p>
             <button
-              class="min-h-11 cursor-pointer rounded border border-current px-4 py-2 font-semibold hover:bg-base-200 focus-visible:outline-2"
+              class="course-action w-full"
               phx-disable-with="Saving…"
             >Confirm Handicap Index</button>
           </form>
@@ -89,10 +89,10 @@ defmodule GolfScoringWeb.Player.PreRoundConfirmationLive do
 
   def facts(assigns) do
     ~H"""
-    <div class="space-y-2">
-      <h3 class="text-lg font-semibold">{@row.course}</h3>
+    <div class="space-y-2 text-sm">
+      <h3 class="text-xl font-semibold tracking-tight">{@row.course}</h3>
       <p>{@row.name} · {Phoenix.Naming.humanize(@row.registration)}</p>
-      <p :if={@row.start}>Start {@row.start}</p>
+      <p :if={@row.start} class="font-semibold text-fairway">Start {@row.start}</p>
       <p :if={!@row.tee}>Tee assignment pending</p>
       <div :if={@row.tee}>
         <p>Assigned tee: {@row.tee} ({@row.profile})</p>
@@ -103,7 +103,9 @@ defmodule GolfScoringWeb.Player.PreRoundConfirmationLive do
       <p :if={@row.confirmed}>Handicap confirmed</p>
       <p :if={@row.allowance}>Handicap allowance: {@row.allowance}%</p>
       <p>Course Handicap: {@row.course_handicap || "Pending"}</p>
-      <p>Playing Handicap: {@row.playing || "Pending"}</p>
+      <p class="rounded-lg bg-fairway-soft p-3 text-lg font-semibold text-fairway">
+        Playing Handicap: {@row.playing || "Pending"}
+      </p>
     </div>
     """
   end
