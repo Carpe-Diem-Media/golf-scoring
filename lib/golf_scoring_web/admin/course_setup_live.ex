@@ -316,6 +316,13 @@ defmodule GolfScoringWeb.Admin.CourseSetupLive do
                   {profile.marker} · {profile.rating_label} · Par {profile.total_par}
                 </button>
               </div>
+              <.link
+                :if={@tee_profiles != []}
+                id="continue-to-round"
+                class="course-action inline-block"
+                data-confirm={@dirty && "Discard unsaved scorecard changes?"}
+                navigate={~p"/admin?#{[event_id: @event_id, course_id: @selected_course_id]}"}
+              >Use this course for a round</.link>
               <details>
                 <summary class="cursor-pointer py-2 text-sm font-medium">
                   Manage physical holes and tee markers

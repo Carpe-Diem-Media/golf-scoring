@@ -89,11 +89,11 @@ async function configureTee() {
 }
 
 async function createRound() {
-  await dashboard();
-  await staff.locator("#round-course").selectOption({ label: course + " (Cape Town)" });
+  await click("#continue-to-round");
+  await expect(staff.locator("#round-course option:checked")).toHaveText(course + " (Cape Town)");
   await click("#create-round button");
   for (const hole of holes) {
-    await staff.locator("#round-route-hole-" + hole).selectOption({ label: "Hole " + hole });
+    await expect(staff.locator("#round-route-hole-" + hole + " option:checked")).toHaveText("Hole " + hole);
   }
   await click("#round-route-save-button");
   await expect(staff.locator("#round-route-list li")).toHaveCount(18);
