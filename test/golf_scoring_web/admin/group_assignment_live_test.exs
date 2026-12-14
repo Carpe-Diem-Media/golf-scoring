@@ -196,6 +196,12 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLiveTest do
 
     refute render(view) =~ "14A"
     assert render(view) =~ "14B"
+    assert has_element?(view, "#assign-start-position-#{group_id}[value='2']")
+
+    assert has_element?(
+             view,
+             "#assign-start-hole-#{group_id} option[selected][value='#{setup.hole_14.id}']"
+           )
   end
 
   test "invalid UUID and position produce controlled errors", %{conn: conn} do

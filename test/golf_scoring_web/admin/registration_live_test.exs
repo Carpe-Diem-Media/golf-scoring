@@ -32,6 +32,28 @@ defmodule GolfScoringWeb.Admin.RegistrationLiveTest do
     assert length(Repo.all_by(Competition.RoundEntry, round_id: f.round.id)) == 3
   end
 
+  test "matching names retain their entry references during a roster search", %{conn: conn} do
+    f = Staff.sandbox_fixture!(:standard)
+    Fixtures.set_round_state!(f.round, :draft)
+    {:ok, view, _} = live(Staff.authenticate(conn, f.admin.email), path(f))
+
+    for _ <- 1..2 do
+      view
+      |> form("#add-player", player: %{first_name: "Sam", surname: "Links"})
+      |> render_submit()
+    end
+
+    rows = Competition.Registration.load(f.admin, f.event.id, f.round.id).rows
+    matches = Enum.filter(rows, &String.starts_with?(&1.name, "Sam Links"))
+    assert length(matches) == 2
+
+    for row <- matches do
+      label = Competition.EntryNames.label("Sam Links", row.entry.id)
+      render_change(view, "search", %{"search" => label})
+      assert has_element?(view, "#entry-#{row.entry.id} h2", label)
+    end
+  end
+
   test "registration hides invitation actions before publication and rejects direct requests", %{
     conn: conn
   } do

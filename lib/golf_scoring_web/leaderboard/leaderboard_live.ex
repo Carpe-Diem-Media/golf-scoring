@@ -105,7 +105,7 @@ defmodule GolfScoringWeb.Leaderboard.LeaderboardLive do
               type="button"
               phx-click="refresh"
               phx-disable-with="Refreshing…"
-              class="min-h-11 rounded-lg border border-base-content px-4 py-2 text-sm font-semibold hover:bg-base-200 active:bg-base-300 disabled:cursor-wait disabled:bg-base-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-base-content"
+              class="course-secondary"
             >Refresh</button>
           </div>
           <div id="standings-snapshots" phx-update="stream">
@@ -118,7 +118,9 @@ defmodule GolfScoringWeb.Leaderboard.LeaderboardLive do
               data-tracks="standard-mystery-v1"
               class="space-y-8"
             >
-              <p>{Components.publication(board)} standings</p>
+              <p class="rounded-lg bg-fairway-soft p-3 font-semibold text-fairway">
+                {Components.publication(board)} standings
+              </p>
               <p :if={board.standard == []} role="status">
                 There are no sides in these standings.
               </p>
@@ -131,6 +133,7 @@ defmodule GolfScoringWeb.Leaderboard.LeaderboardLive do
                   <Components.standings
                     id="mystery-standings"
                     caption={"#{Components.publication(board)} Mystery standings"}
+                    side_labels={board.side_labels}
                     rows={board.mystery}
                   />
                 </section>
@@ -139,6 +142,7 @@ defmodule GolfScoringWeb.Leaderboard.LeaderboardLive do
                   <Components.standings
                     id="standard-standings"
                     caption={"#{Components.publication(board)} Standard standings"}
+                    side_labels={board.side_labels}
                     rows={board.standard}
                   />
                 </section>

@@ -8,6 +8,7 @@ defmodule GolfScoring.Communications.MessageMonitor do
 
   alias GolfScoring.Competition.{
     CompetitionSideMembership,
+    EntryNames,
     Event,
     Player,
     Round,
@@ -21,7 +22,12 @@ defmodule GolfScoring.Communications.MessageMonitor do
     with {:ok, event} <- Ecto.UUID.cast(event),
          true <- ActiveEventRole.authorized?(staff, event, [:event_admin, :competition_manager]) do
       rounds =
-        Repo.all(from r in Round, where: r.event_id == ^event, order_by: r.id, select: r.id)
+        Repo.all(
+          from r in Round,
+            where: r.event_id == ^event,
+            order_by: [r.inserted_at, r.id],
+            select: r.id
+        )
 
       round = selected || List.first(rounds)
 
@@ -44,6 +50,7 @@ defmodule GolfScoring.Communications.MessageMonitor do
         %{
           numbers: numbers,
           rounds: rounds,
+          round_numbers: Map.new(Enum.with_index(rounds, 1)),
           round: round,
           messages: messages,
           history: history(event),
@@ -150,12 +157,15 @@ defmodule GolfScoring.Communications.MessageMonitor do
           where: e.round_id == ^round and e.registration_status in [:expected, :checked_in],
           order_by: [p.surname, p.first_name],
           select: %{
+            id: e.id,
             specific_player: p.id,
             playing_group: e.playing_group_id,
             side: s.competition_side_id,
             name: fragment("? || ' ' || ?", p.first_name, p.surname)
           }
       )
+
+    rows = EntryNames.distinguish(rows)
 
     for type <- [:specific_player, :playing_group, :side],
         {id, names} <- Enum.group_by(rows, &Map.fetch!(&1, type), & &1.name),

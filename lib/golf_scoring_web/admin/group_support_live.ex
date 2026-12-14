@@ -241,6 +241,11 @@ defmodule GolfScoringWeb.Admin.GroupSupportLive do
   defp assign_role("designated_verifier", a, entry),
     do: Competition.assign_designated_verifier(a.staff, a.event, a.round, a.group, entry)
 
+  defp group_label(%{start: "Start unassigned", id: id}),
+    do: "Start unassigned · Group #{String.slice(id, 0, 8)}"
+
+  defp group_label(group), do: "Start #{group.start}"
+
   @impl true
   def render(assigns) do
     ~H"""
@@ -255,17 +260,17 @@ defmodule GolfScoringWeb.Admin.GroupSupportLive do
       >
         <div
           id="group-support"
-          class="max-w-3xl space-y-5 [overflow-wrap:anywhere] [&_.label]:text-base-content"
+          class="max-w-5xl space-y-5 [overflow-wrap:anywhere]"
         >
           <p :if={!@data} role="alert">Group support is unavailable.</p>
-          <ul :if={is_list(@data)} class="divide-y divide-base-300">
+          <ul :if={is_list(@data)} class="grid gap-3 sm:grid-cols-2">
             <li :if={@data == []}>No groups available.</li>
             <li :for={g <- @data}>
               <.link
                 navigate={~p"/admin/events/#{@event}/rounds/#{@round}/groups/#{g.id}/support"}
-                class="block py-4 underline underline-offset-4 focus-visible:outline-2"
+                class="course-panel block font-semibold hover:border-fairway"
               >
-                {g.start} · Group {String.slice(g.id, 0, 8)}
+                {group_label(g)}
                 <span class="block text-sm">{Phoenix.Naming.humanize(g.state)}</span>
               </.link>
             </li>
@@ -275,9 +280,9 @@ defmodule GolfScoringWeb.Admin.GroupSupportLive do
               navigate={@index}
               class="inline-block underline underline-offset-4 focus-visible:outline-2"
             >All groups</.link>
-            <section class="space-y-2">
+            <section class="course-panel space-y-2">
               <h2 id="group-start" class="text-xl font-semibold">
-                {@data.start} · Group {String.slice(@data.id, 0, 8)}
+                {group_label(@data)}
               </h2>
               <p>
                 {Phoenix.Naming.humanize(@data.state)} · {Phoenix.Naming.humanize(@data.round_state)}
@@ -294,17 +299,23 @@ defmodule GolfScoringWeb.Admin.GroupSupportLive do
               <p id="blockers">
                 Awaiting verification: {@data.pending} · Unresolved queries: {@data.queries}
               </p>
-              <button phx-click="refresh" class={control()}>Refresh status</button>
+              <button phx-click="refresh" class="course-secondary">Refresh status</button>
             </section>
             <p :if={Enum.any?(@data.members, & &1.role)}>
               Handing over a role invalidates queued work from the old assignment. Check for unsent scores on the previous device first.
             </p>
-            <p :if={@notice} role="status">{@notice}</p>
+            <p
+              :if={@notice}
+              role="status"
+              class="rounded-xl bg-fairway-soft p-4 font-medium text-fairway"
+            >
+              {@notice}
+            </p>
             <details
               :if={@paper}
               id="paper-card"
               phx-mounted={JS.ignore_attributes("open")}
-              class="max-w-md border-t border-base-300 pt-4"
+              class="max-w-md border-t border-line pt-4"
             >
               <summary class="min-h-11 cursor-pointer py-2 font-semibold focus-visible:outline-2">
                 Recover a paper scorecard
@@ -325,7 +336,7 @@ defmodule GolfScoringWeb.Admin.GroupSupportLive do
                       name={"scores[#{player.id}][outcome]"}
                       value="holed_out"
                       options={[{"Holed out", "holed_out"}, {"Picked up", "picked_up"}]}
-                      class={field_class()}
+                      class="course-control"
                     />
                     <.input
                       type="number"
@@ -336,7 +347,7 @@ defmodule GolfScoringWeb.Admin.GroupSupportLive do
                       required
                       min="0"
                       inputmode="numeric"
-                      class={field_class()}
+                      class="course-control"
                     />
                   </div>
                 </fieldset>
@@ -346,15 +357,15 @@ defmodule GolfScoringWeb.Admin.GroupSupportLive do
                   name="reason"
                   value=""
                   required
-                  class={field_class()}
+                  class="course-control"
                 />
-                <button class={control()} phx-disable-with="Saving…">Save hole {@paper.number}</button>
+                <button class="course-secondary" phx-disable-with="Saving…">Save hole {@paper.number}</button>
               </.form>
             </details>
             <section
               :for={role <- [:primary_scorer, :designated_verifier]}
               id={role}
-              class="space-y-3 border-t border-base-300 pt-5"
+              class="course-panel space-y-3"
             >
               <h2 class="font-semibold">{Phoenix.Naming.humanize(role)}</h2>
               <%= if holder = Enum.find(@data.members, &(&1.role == role)) do %>
@@ -375,9 +386,9 @@ defmodule GolfScoringWeb.Admin.GroupSupportLive do
                     prompt="Choose a player"
                     options={@data.options}
                     required
-                    class={field_class()}
+                    class="course-control"
                   />
-                  <button class={control()}>Hand over {Phoenix.Naming.humanize(role)
+                  <button class="course-secondary">Hand over {Phoenix.Naming.humanize(role)
                   |> String.downcase()}</button>
                 </form>
                 <p :if={@data.options == []}>No eligible replacement available.</p>
@@ -403,9 +414,9 @@ defmodule GolfScoringWeb.Admin.GroupSupportLive do
                     prompt="Choose a player"
                     options={options}
                     required
-                    class={field_class()}
+                    class="course-control"
                   />
-                  <button class={control()} phx-disable-with="Assigning…">
+                  <button class="course-secondary" phx-disable-with="Assigning…">
                     {if vacancy, do: "Replace", else: "Assign"} {if role == :primary_scorer,
                       do: "scorer",
                       else: "verifier"}
@@ -420,7 +431,7 @@ defmodule GolfScoringWeb.Admin.GroupSupportLive do
             <section
               :if={@withdrawal}
               id="withdrawal"
-              class="max-w-md space-y-3 border-t border-base-300 pt-5"
+              class="max-w-md course-panel space-y-3"
             >
               <h2 class="font-semibold">Withdraw a player during play</h2>
               <.form
@@ -440,7 +451,7 @@ defmodule GolfScoringWeb.Admin.GroupSupportLive do
                   prompt="Choose a player"
                   options={@withdrawal.players}
                   required
-                  class={field_class()}
+                  class="course-control"
                 />
                 <.input
                   label="Reason for withdrawal"
@@ -448,7 +459,7 @@ defmodule GolfScoringWeb.Admin.GroupSupportLive do
                   id="withdraw-reason"
                   value=""
                   required
-                  class={field_class()}
+                  class="course-control"
                 />
                 <.input
                   label="Where are you observing from?"
@@ -456,12 +467,12 @@ defmodule GolfScoringWeb.Admin.GroupSupportLive do
                   id="withdraw-location"
                   value=""
                   required
-                  class={field_class()}
+                  class="course-control"
                 />
                 <p>
                   Check the group in person at the tee for hole {@withdrawal.number}. Only proceed if nobody has started that hole.
                 </p>
-                <button class={control()} phx-disable-with="Checking…">Review withdrawal</button>
+                <button class="course-secondary" phx-disable-with="Checking…">Review withdrawal</button>
               </.form>
               <div :if={@observation} class="space-y-3">
                 <p>
@@ -478,9 +489,9 @@ defmodule GolfScoringWeb.Admin.GroupSupportLive do
                     id="witness-withdrawal"
                     phx-click="witness_withdrawal"
                     phx-value-id={@observation.id}
-                    class={control()}
+                    class="course-secondary"
                   >I see nobody has started</button>
-                  <button type="button" class={control()} phx-click="refresh">Cancel</button>
+                  <button type="button" class="course-secondary" phx-click="refresh">Cancel</button>
                 </div>
                 <.form
                   :if={@observation.observed_at}
@@ -493,8 +504,8 @@ defmodule GolfScoringWeb.Admin.GroupSupportLive do
                   <p>
                     Confirm within 60 seconds of your check. Cancel if play has started. This withdrawal is permanent.
                   </p>
-                  <button class={control()} phx-disable-with="Saving…">Confirm withdrawal</button>
-                  <button type="button" class={control()} phx-click="refresh">Cancel</button>
+                  <button class="course-secondary" phx-disable-with="Saving…">Confirm withdrawal</button>
+                  <button type="button" class="course-secondary" phx-click="refresh">Cancel</button>
                 </.form>
               </div>
             </section>
@@ -504,12 +515,4 @@ defmodule GolfScoringWeb.Admin.GroupSupportLive do
     </Layouts.app>
     """
   end
-
-  defp field_class,
-    do:
-      "block w-full min-h-11 rounded border border-current bg-base-100 px-3 focus-visible:outline-2"
-
-  defp control,
-    do:
-      "min-h-11 cursor-pointer rounded border border-current px-4 py-2 font-semibold hover:bg-base-200 focus-visible:outline-2"
 end

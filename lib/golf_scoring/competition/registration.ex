@@ -12,6 +12,7 @@ defmodule GolfScoring.Competition.Registration do
   alias GolfScoring.Competition
 
   alias GolfScoring.Competition.{
+    EntryNames,
     Player,
     PlayingGroup,
     Round,
@@ -82,6 +83,7 @@ defmodule GolfScoring.Competition.Registration do
         where: e.round_id == ^round and e.event_id == ^event,
         order_by: [p.surname, p.first_name],
         select: %{
+          id: e.id,
           entry: e,
           name: fragment("? || ' ' || ?", p.first_name, p.surname),
           tee: t.tee_set_name,
@@ -92,6 +94,7 @@ defmodule GolfScoring.Competition.Registration do
           grant: a.id
         }
     )
+    |> EntryNames.distinguish()
     |> Enum.map(fn row ->
       start =
         if row.hole && row.position, do: StartingPositionLabel.format(row.hole, row.position)
@@ -110,7 +113,9 @@ defmodule GolfScoring.Competition.Registration do
         order_by: [p.surname, p.first_name],
         select: {p.first_name, p.surname, p.id}
     )
-    |> Enum.map(fn {first, last, id} -> {"#{first} #{last}", id} end)
+    |> Enum.map(fn {first, last, id} -> %{name: "#{first} #{last}", id: id} end)
+    |> EntryNames.distinguish()
+    |> Enum.map(&{&1.name, &1.id})
   end
 
   def add(actor, event, round, params) do

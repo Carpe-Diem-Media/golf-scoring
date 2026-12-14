@@ -72,7 +72,7 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLive do
       {:ok, _} ->
         {:noreply,
          socket
-         |> put_flash(:info, "Primary RoundCompetition configured.")
+         |> put_flash(:info, "Primary competition configured.")
          |> refresh_assignments(round)}
 
       {:error, :forbidden} ->
@@ -80,7 +80,7 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLive do
          put_flash(socket, :error, "You are not allowed to configure competition setup.")}
 
       {:error, _} ->
-        {:noreply, put_flash(socket, :error, "Could not configure RoundCompetition.")}
+        {:noreply, put_flash(socket, :error, "Could not configure the competition.")}
     end
   end
 
@@ -344,20 +344,24 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLive do
       >
         <section
           id="group-assignment"
-          class="space-y-6 [overflow-wrap:anywhere] [&_.label]:text-base-content [&_.fieldset]:min-w-0"
+          class="space-y-6 [overflow-wrap:anywhere] [&_.fieldset]:min-w-0"
         >
           <p id="round-state" class="sr-only">State: {@round.state}</p>
-          <p class="text-sm text-base-content/70">
-            Physical Playing Groups are separate from Competition Sides.
+          <p class="text-sm text-fairway">
+            A group plays together. A side competes together.
           </p>
+          <nav aria-label="Group setup" class="flex flex-wrap gap-2">
+            <a class="course-secondary" href="#competition-sides-section">Partnerships</a>
+            <a class="course-secondary" href="#physical-playing-groups-section">Groups and starts</a>
+          </nav>
           <section
             id="competition-sides-section"
-            class="rounded-2xl border border-primary/30 bg-base-100 p-4 space-y-4"
+            class="space-y-4"
           >
             <header class="space-y-1">
               <h2 class="text-lg font-semibold">Competition sides</h2>
-              <p class="text-sm text-base-content/70">
-                Configure competitive sides for the primary RoundCompetition (not physical groups).
+              <p class="text-sm text-fairway">
+                Choose partners for each side, then assign players to starting groups.
               </p>
             </header>
 
@@ -366,7 +370,7 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLive do
                 id="configure-round-competition-button"
                 type="button"
                 phx-click="configure_competition"
-                class={control()}
+                class="course-secondary"
               >
                 Configure primary competition
               </button>
@@ -374,7 +378,9 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLive do
 
             <%= if @round_competition do %>
               <p id="round-competition-summary" class="text-sm">
-                Policy: {@round_competition.scoring_policy_identifier} · Solo sides permitted: {@round_competition.solo_sides_permitted}
+                {if @round_competition.solo_sides_permitted,
+                  do: "Partnerships and solo sides allowed",
+                  else: "Partnerships only"}
               </p>
 
               <%= if @can_mutate and not @round_competition.solo_sides_permitted do %>
@@ -382,7 +388,7 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLive do
                   id="enable-solo-sides-button"
                   type="button"
                   phx-click="enable_solo_sides"
-                  class={control()}
+                  class="course-secondary"
                 >
                   Enable solo sides
                 </button>
@@ -395,7 +401,7 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLive do
                     type="button"
                     phx-click="create_competition_side"
                     phx-value-formation="partnership"
-                    class={control()}
+                    class="course-secondary"
                   >
                     Add partnership side
                   </button>
@@ -405,7 +411,7 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLive do
                       type="button"
                       phx-click="create_competition_side"
                       phx-value-formation="solo"
-                      class={control()}
+                      class="course-secondary"
                     >
                       Add solo side
                     </button>
@@ -413,17 +419,17 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLive do
                 </div>
               <% end %>
 
-              <div id="competition-side-list" class="space-y-3">
+              <div id="competition-side-list" class="grid gap-4 xl:grid-cols-2">
                 <article
-                  :for={side <- @competition_sides}
+                  :for={{side, number} <- Enum.with_index(@competition_sides, 1)}
                   id={"competition-side-#{side.id}"}
-                  class="rounded-xl border border-base-300 p-3 space-y-2"
+                  class="course-panel space-y-2"
                 >
                   <p class="font-medium">
-                    Side {String.slice(side.id, 0, 8)} · Formation: {side.formation}
+                    Side {number} · {Phoenix.Naming.humanize(side.formation)}
                   </p>
-                  <p id={"competition-side-result-#{side.id}"} class="text-sm text-base-content/70">
-                    SideResult: {side.result_state}
+                  <p id={"competition-side-result-#{side.id}"} class="text-sm text-fairway">
+                    Result · {Phoenix.Naming.humanize(side.result_state)}
                   </p>
                   <ul id={"competition-side-members-#{side.id}"} class="text-sm list-disc pl-5">
                     <li :for={member_id <- side.member_ids} data-entry-id={member_id}>
@@ -446,7 +452,7 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLive do
                             else: "Choose two players"}
                         </legend>
                         <p :if={@eligible_starters == []}>No starters available.</p>
-                        <div class="grid max-h-56 overflow-y-auto sm:grid-cols-2">
+                        <div class="grid max-h-56 overflow-y-auto p-1 sm:grid-cols-2">
                           <label
                             :for={entry <- @eligible_starters}
                             class="flex min-h-11 cursor-pointer items-center gap-3 px-1"
@@ -462,7 +468,7 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLive do
                           </label>
                         </div>
                       </fieldset>
-                      <button type="submit" class={control()} disabled={@eligible_starters == []}>Save side membership</button>
+                      <button type="submit" class="course-action" disabled={@eligible_starters == []}>Save side membership</button>
                     </.form>
                   <% end %>
                 </article>
@@ -478,14 +484,14 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLive do
                   id="create-playing-group-button"
                   type="button"
                   phx-click="create_group"
-                  class={control()}
+                  class="course-secondary"
                 >
                   Create empty group
                 </button>
               </div>
             <% end %>
 
-            <div id="unassigned-entries" class="rounded-2xl border border-base-300 bg-base-100 p-4">
+            <div id="unassigned-entries" class="course-panel">
               <h2 class="text-lg font-semibold">Unassigned entries</h2>
               <ul class="mt-2 space-y-1 text-sm">
                 <li :for={entry <- @unassigned_entries} id={"unassigned-entry-#{entry.id}"}>
@@ -494,15 +500,15 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLive do
               </ul>
             </div>
 
-            <div id="group-list" class="space-y-4">
+            <div id="group-list" class="grid gap-4 xl:grid-cols-2">
               <article
-                :for={group <- @groups}
+                :for={{group, number} <- Enum.with_index(@groups, 1)}
                 id={"playing-group-#{group.id}"}
-                class="rounded-2xl border border-base-300 bg-base-100 p-4 space-y-3"
+                class="course-panel space-y-3"
               >
                 <header class="flex flex-wrap items-baseline justify-between gap-2">
-                  <h2 class="font-semibold">Group {String.slice(group.id, 0, 8)}</h2>
-                  <p id={"group-member-count-#{group.id}"} class="text-sm text-base-content/70">
+                  <h2 class="font-semibold">Group {number}</h2>
+                  <p id={"group-member-count-#{group.id}"} class="text-sm text-fairway">
                     Members: {group.member_count} / {PlayingGroupReadiness.setup_capacity_max()}
                     <%= if not group.setup_complete? do %>
                       <span id={"group-incomplete-#{group.id}"} class="font-medium text-base-content">
@@ -540,13 +546,13 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLive do
                       id={"assign-entry-select-#{group.id}"}
                       name="assignment[entry_id]"
                       type="select"
-                      class={field_style()}
+                      class="course-control"
                       label="Assign player"
                       value=""
                       options={movable_entry_options(@eligible_starters, group.id)}
                       prompt="Select player"
                     />
-                    <button type="submit" class={control()}>Assign</button>
+                    <button type="submit" class="course-secondary">Assign</button>
                   </.form>
 
                   <.form
@@ -560,9 +566,9 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLive do
                       id={"assign-start-hole-#{group.id}"}
                       name="start[round_hole_id]"
                       type="select"
-                      class={field_style()}
+                      class="course-control"
                       label="Starting hole"
-                      value=""
+                      value={group.start_hole_id || ""}
                       options={@round_hole_options}
                       prompt="Select hole"
                     />
@@ -570,11 +576,12 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLive do
                       id={"assign-start-position-#{group.id}"}
                       name="start[position]"
                       type="number"
-                      class={field_style()}
-                      label="Position"
-                      value=""
+                      class="course-control"
+                      label="Position (1 = A, 2 = B)"
+                      min="1"
+                      value={group.position || 1}
                     />
-                    <button type="submit" class={control()}>Save start</button>
+                    <button type="submit" class="course-secondary">Save start</button>
                   </.form>
                 <% end %>
               </article>
@@ -631,7 +638,7 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLive do
     PlayingGroup
     |> Ash.Query.filter(round_id == ^round_id)
     |> Ash.read!(authorize?: false)
-    |> Enum.sort_by(&Ecto.UUID.dump!(&1.id))
+    |> Enum.sort_by(&{&1.inserted_at, &1.id})
     |> Enum.map(fn group ->
       member_ids = Map.get(eligible_by_group, group.id, [])
       member_count = length(member_ids)
@@ -651,6 +658,8 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLive do
         member_ids: member_ids,
         member_count: member_count,
         setup_complete?: PlayingGroupReadiness.group_setup_complete?(member_count, group),
+        start_hole_id: group.starting_round_hole_id,
+        position: group.starting_position,
         start_label: start_label
       }
     end)
@@ -713,7 +722,7 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLive do
       CompetitionSide
       |> Ash.Query.filter(round_id == ^round_id)
       |> Ash.read!(authorize?: false)
-      |> Enum.sort_by(&Ecto.UUID.dump!(&1.id))
+      |> Enum.sort_by(&{&1.inserted_at, &1.id})
 
     results_by_side =
       CompetitionSideResult
@@ -744,12 +753,4 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLive do
   defp parse_side_formation("partnership"), do: {:ok, :partnership}
   defp parse_side_formation("solo"), do: {:ok, :solo}
   defp parse_side_formation(_), do: {:error, :invalid_input}
-
-  defp control,
-    do:
-      "min-h-11 rounded border border-current px-4 font-semibold hover:bg-base-200 focus-visible:outline-2"
-
-  defp field_style,
-    do:
-      "min-h-11 w-full rounded border border-current bg-base-100 px-3 text-base focus-visible:outline-2"
 end

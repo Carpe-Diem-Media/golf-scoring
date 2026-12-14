@@ -124,6 +124,7 @@ async function registerPlayers() {
   await click("#publish-event button");
   await staff.waitForSelector("#mark-event-live");
   await area("Registration");
+  await staff.waitForSelector(".phx-connected #registration");
   for (const name of players) {
     if (!(await staff.locator("#first-name").isVisible())) await click("#registration summary");
     await staff.locator("#first-name").fill(name);
@@ -161,11 +162,29 @@ async function assignTees() {
 async function invitePlayers() {
   await dashboard();
   await area("Registration");
+  await staff.waitForSelector(".phx-connected #registration");
   for (const name of players) {
     const row = registered(name);
     await row.getByRole("button", { name: "Check in" }).click();
     await expect(row).toContainText("Checked in");
     await row.getByRole("button", { name: "Issue access link" }).click();
+    if (name === players[0]) {
+      // Exercise both outcomes without writing a private link to the system clipboard.
+      await staff.evaluate(() => {
+        Object.defineProperty(navigator, "clipboard", {
+          value: { writeText: async value => {
+            if (value !== document.querySelector("#player-link").value) throw new Error();
+          } },
+        });
+      });
+      await click("#copy-player-link");
+      await expect(staff.locator("#copy-link-status")).toHaveText("Private link copied.");
+      await staff.evaluate(() => { navigator.clipboard.writeText = async () => { throw new Error(); }; });
+      await click("#copy-player-link");
+      await expect(staff.locator("#copy-link-status")).toContainText("Link selected");
+      expect(await staff.locator("#player-link").evaluate(el =>
+        el.selectionStart === 0 && el.selectionEnd === el.value.length)).toBe(true);
+    }
     const link = new URL(await staff.locator("#player-link").inputValue());
     expect(link.pathname).toBe("/player/access");
     // The test endpoint listens on an ephemeral port.
@@ -410,7 +429,9 @@ async function checkStandings(status) {
     await expect(rows).toHaveCount(4);
     for (const [rank, pair] of [0, 1, 3, 2].entries()) {
       const row = rows.nth(rank);
-      await expect(row.locator("th")).toHaveText(sideIds[pair], { useInnerText: true });
+      await expect(row).toHaveAttribute("data-side-id", sideIds[pair]);
+      const partners = players.slice(pair * 2, pair * 2 + 2).map(name => name + " Pilot");
+      await expect(row.locator("th")).toHaveText(partners.join(" & "), { useInnerText: true });
       // The queried partnership stays under review until staff mark it ready.
       const state = pair === 2 && status === "Provisional" ? "Under review" : status;
       await expect(row.locator("td")).toHaveText(
