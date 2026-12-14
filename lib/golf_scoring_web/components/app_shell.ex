@@ -256,7 +256,7 @@ defmodule GolfScoringWeb.AppShell do
         </div>
       </header>
 
-      <main id="player-shell-main" class="mx-auto w-full max-w-lg flex-1 px-4 py-5">
+      <main id="player-shell-main" class="scroll-mt-24 mx-auto w-full max-w-lg flex-1 px-4 py-5">
         {render_slot(@inner_block)}
       </main>
 
