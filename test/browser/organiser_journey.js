@@ -18,7 +18,9 @@ const area = async (name) => {
 };
 
 async function fillSignIn(page) {
-  await page.goto(process.env.PILOT_BASE + "/admin/sign-in");
+  await page.goto(process.env.PILOT_BASE + "/");
+  await expect(page.locator('a[href="/player"]')).toHaveCount(0);
+  await page.getByRole("link", { name: "Staff dashboard" }).click();
   await page.waitForSelector(".phx-connected #staffuser-password-sign-in-with-password");
   await page.locator('[name="staffuser[email]"]').fill(process.env.PILOT_EMAIL);
   await page.locator('[name="staffuser[password]"]').fill(process.env.PILOT_PASSWORD);
@@ -29,6 +31,14 @@ async function keyboardSignIn() {
     viewport: { width: 390, height: 844 },
     reducedMotion: "reduce",
   });
+  await page.goto(process.env.PILOT_BASE + "/");
+  const dark = page.getByRole("button", { name: "Use dark theme" });
+  await dark.press("Enter");
+  await expect(dark).toHaveAttribute("aria-pressed", "true");
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.getByRole("button", { name: "Use system theme" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme-source", "system");
   await fillSignIn(page);
   await page.locator('[name="staffuser[password]"]').press("Enter");
   await expect(page.locator(".phx-connected #create-event-button")).toBeVisible();
@@ -194,6 +204,11 @@ async function invitePlayers() {
     await player.goto(process.env.PILOT_BASE + link.pathname + link.search);
     const details = player.locator(".phx-connected #round-details");
     await expect(details).toContainText(name + " Pilot");
+    if (name === players[0]) {
+      await player.goto(process.env.PILOT_BASE + "/");
+      await player.getByRole("link", { name: "Return to player home" }).click();
+      await expect(details).toContainText(name + " Pilot");
+    }
     if (name === players.at(-1)) {
       await expect(details).toContainText("Committee handicap basis: 12");
     } else {
@@ -263,7 +278,7 @@ async function setGroups() {
     await group.getByRole("link", { name: "Scoring roles" }).click();
     for (const [offset, role] of ["primary_scorer", "designated_verifier"].entries()) {
       const name = players[i * 4 + offset] + " Pilot";
-      await staff.locator("#initial-" + role).selectOption({ label: name });
+      await staff.locator(".phx-connected #initial-" + role).selectOption({ label: name });
       await click("#assign-" + role + " button");
       await expect(staff.locator("#" + role + " p").first()).toContainText(name);
     }

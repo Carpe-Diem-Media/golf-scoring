@@ -2,19 +2,6 @@ defmodule GolfScoringWeb.CoreComponents do
   @moduledoc """
   Provides core UI components.
 
-  At first glance, this module may seem daunting, but its goal is to provide
-  core building blocks for your application, such as tables, forms, and
-  inputs. The components consist mostly of markup and are well-documented
-  with doc strings and declarative assigns. You may customize and style
-  them in any way you want, based on your application growth and needs.
-
-  The foundation for styling is Tailwind CSS, a utility-first CSS framework,
-  augmented with daisyUI, a Tailwind CSS plugin that provides UI components
-  and themes. Here are useful references:
-
-    * [daisyUI](https://daisyui.com/docs/intro/) - a good place to get
-      started and see the available components.
-
     * [Tailwind CSS](https://tailwindcss.com) - the foundational framework
       we build on. You will use it for layout, sizing, flexbox, grid, and
       spacing.
@@ -107,11 +94,9 @@ defmodule GolfScoringWeb.CoreComponents do
   slot :inner_block, required: true
 
   def button(%{rest: rest} = assigns) do
-    variants = %{"primary" => "btn-primary", nil => "btn-primary btn-soft"}
-
     assigns =
       assign_new(assigns, :class, fn ->
-        ["btn", Map.fetch!(variants, assigns[:variant])]
+        if assigns[:variant] == "primary", do: "course-action", else: "course-secondary"
       end)
 
     if rest[:href] || rest[:navigate] || rest[:patch] do
@@ -218,7 +203,7 @@ defmodule GolfScoringWeb.CoreComponents do
       end)
 
     ~H"""
-    <div class="fieldset mb-2">
+    <div class="form-field mb-2">
       <label for={@id}>
         <input
           type="hidden"
@@ -227,14 +212,14 @@ defmodule GolfScoringWeb.CoreComponents do
           disabled={@rest[:disabled]}
           form={@rest[:form]}
         />
-        <span class="label">
+        <span class="field-label">
           <input
             type="checkbox"
             id={@id}
             name={@name}
             value="true"
             checked={@checked}
-            class={@class || "checkbox checkbox-sm"}
+            class={@class || "size-5 accent-fairway"}
             {@rest}
           />{@label}
         </span>
@@ -246,13 +231,13 @@ defmodule GolfScoringWeb.CoreComponents do
 
   def input(%{type: "select"} = assigns) do
     ~H"""
-    <div class="fieldset mb-2">
+    <div class="form-field mb-2">
       <label for={@id}>
-        <span :if={@label} class="label mb-1">{@label}</span>
+        <span :if={@label} class="field-label mb-1">{@label}</span>
         <select
           id={@id}
           name={@name}
-          class={[@class || "w-full select", @errors != [] && (@error_class || "select-error")]}
+          class={[@class || "course-control", @errors != [] && (@error_class || "field-error")]}
           multiple={@multiple}
           {@rest}
         >
@@ -267,15 +252,15 @@ defmodule GolfScoringWeb.CoreComponents do
 
   def input(%{type: "textarea"} = assigns) do
     ~H"""
-    <div class="fieldset mb-2">
+    <div class="form-field mb-2">
       <label for={@id}>
-        <span :if={@label} class="label mb-1">{@label}</span>
+        <span :if={@label} class="field-label mb-1">{@label}</span>
         <textarea
           id={@id}
           name={@name}
           class={[
-            @class || "w-full textarea",
-            @errors != [] && (@error_class || "textarea-error")
+            @class || "course-control",
+            @errors != [] && (@error_class || "field-error")
           ]}
           {@rest}
         >{Form.normalize_value("textarea", @value)}</textarea>
@@ -288,17 +273,17 @@ defmodule GolfScoringWeb.CoreComponents do
   # All other inputs text, datetime-local, url, password, etc. are handled here...
   def input(assigns) do
     ~H"""
-    <div class="fieldset mb-2">
+    <div class="form-field mb-2">
       <label for={@id}>
-        <span :if={@label} class="label mb-1">{@label}</span>
+        <span :if={@label} class="field-label mb-1">{@label}</span>
         <input
           type={@type}
           name={@name}
           id={@id}
           value={Form.normalize_value(@type, @value)}
           class={[
-            @class || "w-full input",
-            @errors != [] && (@error_class || "input-error")
+            @class || "course-control",
+            @errors != [] && (@error_class || "field-error")
           ]}
           {@rest}
         />
@@ -373,7 +358,7 @@ defmodule GolfScoringWeb.CoreComponents do
       end
 
     ~H"""
-    <table class="table table-zebra">
+    <table class="w-full text-left [&_td]:p-3 [&_th]:p-3 [&_tr]:border-b [&_tr]:border-line">
       <thead>
         <tr>
           <th :for={col <- @col}>{col[:label]}</th>
@@ -420,9 +405,9 @@ defmodule GolfScoringWeb.CoreComponents do
 
   def list(assigns) do
     ~H"""
-    <ul class="list">
-      <li :for={item <- @item} class="list-row">
-        <div class="list-col-grow">
+    <ul class="divide-y divide-line">
+      <li :for={item <- @item} class="flex gap-3 py-3">
+        <div class="min-w-0 grow">
           <div class="font-bold">{item.title}</div>
           <div>{render_slot(item)}</div>
         </div>

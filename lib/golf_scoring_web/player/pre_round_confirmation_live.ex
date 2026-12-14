@@ -52,7 +52,7 @@ defmodule GolfScoringWeb.Player.PreRoundConfirmationLive do
       <AppShell.player flash={@flash} page_title="Confirm handicap" current_path={@path}>
         <section
           id="confirmation"
-          class="max-w-xl space-y-5 [overflow-wrap:anywhere] [&_.label]:text-base-content"
+          class="max-w-xl space-y-5 [overflow-wrap:anywhere]"
         >
           <p :if={!@row} role="alert">Round details are unavailable.</p>
           <p :if={@row && @notice} role="status">{@notice}</p>

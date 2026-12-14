@@ -344,7 +344,7 @@ defmodule GolfScoringWeb.Admin.GroupAssignmentLive do
       >
         <section
           id="group-assignment"
-          class="space-y-6 [overflow-wrap:anywhere] [&_.fieldset]:min-w-0"
+          class="space-y-6 [overflow-wrap:anywhere]"
         >
           <p id="round-state" class="sr-only">State: {@round.state}</p>
           <p class="text-sm text-fairway">
