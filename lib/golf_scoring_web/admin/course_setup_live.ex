@@ -142,6 +142,8 @@ defmodule GolfScoringWeb.Admin.CourseSetupLive do
 
   @impl true
   def handle_event("edit_profile", %{"id" => id}, socket) do
+    socket = refresh_course_details(socket, socket.assigns.selected_course_id)
+
     case Enum.find(socket.assigns.tee_profiles, &(&1.id == id)) do
       nil -> {:noreply, put_flash(socket, :error, "Select a saved profile.")}
       profile -> {:noreply, load_profile(clear_flash(socket), profile)}
@@ -151,7 +153,7 @@ defmodule GolfScoringWeb.Admin.CourseSetupLive do
   def handle_event("new_profile", _, socket), do: {:noreply, draft(clear_flash(socket), %{}, nil)}
 
   def handle_event("copy_women", _, socket) do
-    case Enum.find(socket.assigns.tee_profiles, &(&1.id == socket.assigns.editing_id)) do
+    case selected_profile(socket) do
       nil ->
         {:noreply, put_flash(socket, :error, "Save the starting profile first.")}
 
@@ -182,17 +184,29 @@ defmodule GolfScoringWeb.Admin.CourseSetupLive do
 
     with {:ok, marker, attrs} <- TeeScorecard.parse(holes, params),
          {:ok, profile} <-
-           SaveScorecard.run(event, course, marker, attrs, socket.assigns.editing_id, staff) do
+           SaveScorecard.run(event, course, marker, attrs, selected_profile(socket), staff) do
       {:noreply,
        socket
        |> refresh_course_details(course)
-       |> load_profile(profile)
+       |> open_saved_profile(profile.id)
        |> put_flash(:info, "Scorecard saved.")}
     else
       {:error, reason} ->
         {:noreply, assign(socket, card: params, dirty: true, card_error: card_error(reason))}
     end
   end
+
+  defp selected_profile(socket) do
+    Enum.find(socket.assigns.tee_profiles, &(&1.id == socket.assigns.editing_id))
+  end
+
+  defp open_saved_profile(socket, id) do
+    load_profile(socket, Enum.find(socket.assigns.tee_profiles, &(&1.id == id)))
+  end
+
+  defp card_error(:stale_profile),
+    do:
+      "This scorecard changed since you opened it. Select the saved profile again to reload it, then reapply your changes."
 
   defp card_error(:profile_exists),
     do:

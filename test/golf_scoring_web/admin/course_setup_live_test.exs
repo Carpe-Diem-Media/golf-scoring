@@ -359,6 +359,61 @@ defmodule GolfScoringWeb.Admin.CourseSetupLiveTest do
     assert Repo.get!(TeeRatingProfile, source.id).slope_rating == 123
   end
 
+  test "a second administrator must reload before saving over a corrected profile", %{conn: conn} do
+    event = create_event!()
+    admin = create_event_admin!(event)
+    other = create_event_admin!(event)
+    path = ~p"/admin/events/#{event.id}/course-setup"
+    {:ok, first, _} = live(authenticate(conn, admin.email), path)
+
+    render_submit(element(first, "#course-create-form"), %{
+      "course" => %{"name" => "Shared Links", "location" => "ZA"}
+    })
+
+    course = Repo.get_by!(GolfScoring.GolfCatalog.Course, name: "Shared Links")
+
+    holes =
+      Repo.all(from h in CourseHole, where: h.course_id == ^course.id, order_by: h.hole_number)
+
+    rows =
+      Map.new(holes, fn h ->
+        {h.id, %{"par" => "4", "stroke_index" => to_string(h.hole_number), "distance_m" => "350"}}
+      end)
+
+    card = %{
+      "marker" => "White",
+      "rating_label" => "Men’s",
+      "course_rating" => "72.0",
+      "slope_rating" => "113",
+      "hole_ratings" => rows
+    }
+
+    save = fn view, params ->
+      render_submit(element(view, "#tee-profile-form"), %{"tee_profile" => params})
+    end
+
+    save.(first, card)
+    {:ok, second, _} = live(authenticate(conn, other.email), path)
+    render_change(element(second, "#course-select-form"), %{"course_id" => course.id})
+    open = fn -> render_click(element(second, "#tee-profile-list button", "Men’s")) end
+    open.()
+    save.(first, Map.put(card, "slope_rating", "125"))
+    distance_edit = put_in(card, ["hole_ratings", hd(holes).id, "distance_m"], "365")
+    save.(second, distance_edit)
+
+    tee = Repo.get_by!(GolfScoring.GolfCatalog.TeeSet, course_id: course.id)
+    read = fn -> Repo.get_by!(TeeRatingProfile, tee_set_id: tee.id) end
+    assert read.().slope_rating == 125
+    assert hd(read.().hole_ratings).distance_m == 350
+    assert has_element?(second, "#scorecard-error", "changed")
+    assert has_element?(second, "#card-hole-1 input[value='365']")
+    open.()
+    assert has_element?(second, "input[name='tee_profile[slope_rating]'][value='125']")
+    save.(second, Map.put(distance_edit, "slope_rating", "125"))
+    assert hd(read.().hole_ratings).distance_m == 365
+    assert read.().slope_rating == 125
+  end
+
   defp authenticate(conn, email) do
     {:ok, view, _html} = live(conn, "/admin/sign-in")
 
