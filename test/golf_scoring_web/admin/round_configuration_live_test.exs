@@ -588,6 +588,13 @@ defmodule GolfScoringWeb.Admin.RoundConfigurationLiveTest do
       assert has_element?(view, "#competition-configuration-status")
       assert checklist_done?(view, "route")
       assert checklist_done?(view, "tee_snapshots")
+
+      assert has_element?(
+               view,
+               "#competition-check-competition span[aria-label='Incomplete']",
+               "○"
+             )
+
       refute checklist_done?(view, "competition")
       refute checklist_done?(view, "mystery_rules")
     end
@@ -992,7 +999,7 @@ defmodule GolfScoringWeb.Admin.RoundConfigurationLiveTest do
   end
 
   defp checklist_done?(view, key) do
-    has_element?(view, "#competition-check-#{key} span.text-success")
+    has_element?(view, "#competition-check-#{key} span[aria-label='Complete']", "✓")
   end
 
   defp set_round_state!(round, state) do

@@ -467,7 +467,13 @@ defmodule GolfScoringWeb.Admin.RoundSetupLive do
 
             <ul id="competition-configuration-status" class="text-sm space-y-1">
               <li :for={item <- @configuration_checklist} id={"competition-check-#{item.key}"}>
-                <span class={if(item.done, do: "text-fairway", else: "text-amber-800")}>
+                <span
+                  role="img"
+                  aria-label={if item.done, do: "Complete", else: "Incomplete"}
+                  class={
+                    if(item.done, do: "text-fairway", else: "text-amber-800 dark:text-amber-200")
+                  }
+                >
                   {if item.done, do: "✓", else: "○"}
                 </span>
                 {item.label}
