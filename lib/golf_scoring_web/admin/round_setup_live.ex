@@ -481,7 +481,7 @@ defmodule GolfScoringWeb.Admin.RoundSetupLive do
             </ul>
 
             <%= if @allowance_invalidation_notice do %>
-              <p id="allowance-invalidation-notice" class="text-sm text-amber-800">
+              <p id="allowance-invalidation-notice" class="text-sm text-amber-800 dark:text-amber-200">
                 {@allowance_invalidation_notice}
               </p>
             <% end %>
